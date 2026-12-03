@@ -1,18 +1,14 @@
 local _, Addon = ...
+-- Classic action-bar display: mirrors Blizzard's gamepad action bars (or keyboard bars when
+-- padKeyboard is enabled) onto unprotected classic-styled slots, preserving cooldowns, glyphs,
+-- unit portraits, flyout arrows, and third-party button text overlays.
+-- Geometry, scaling, compact chrome, and action-editor syncing live in DisplayLayout.lua.
 local Display = {}
 Addon.Display = Display
+local Util = Addon.Util
 
-local issecret = issecretvalue
-local function Readable(value)
-    return not issecret or not issecret(value)
-end
-
-local function AllReadable(...)
-    for i = 1, select("#", ...) do
-        if not Readable(select(i, ...)) then return false end
-    end
-    return true
-end
+local Readable = Util.IsReadable
+local AllReadable = Util.AllReadable
 
 -- Keyboard bar buttons carry the page-adjusted action slot in .action; GetID is only their position.
 local function ActionOf(slot, source)
@@ -23,6 +19,10 @@ local function ActionOf(slot, source)
     end
     return source:GetID()
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Cached texture, atlas, and glyph mirroring (diffed to avoid redundant C++ widget calls)
+-- ---------------------------------------------------------------------------------------------
 
 local function Texture(parent, layer, path)
     local texture = parent:CreateTexture(nil, layer)
@@ -54,11 +54,9 @@ local function SetCachedAtlas(target, atlas)
             c.shown = true
             target:Show()
         end
-    else
-        if c.shown ~= false then
-            c.shown = false
-            target:Hide()
-        end
+    elseif c.shown ~= false then
+        c.shown = false
+        target:Hide()
     end
 end
 
@@ -159,8 +157,9 @@ local function CopyTexture(target, source)
     end
 end
 
--- The pictures a prompt can show instead of its normal one, the strongest first. A constant: CopyGlyph runs for every slot
--- on every refresh, and the list used to be made again at each call.
+Display._copyTexture = CopyTexture
+Display._setCachedVertexColor = SetCachedVertexColor
+
 local GLYPH_STATES = { "PressedTexture", "ActiveTexture", "HoverTexture", "DisabledTexture" }
 
 local function CopyGlyph(target, prompt)
@@ -175,9 +174,7 @@ local function CopyGlyph(target, prompt)
     if c and c.src == source and c.shown == true and c.atlas ~= nil then
         local atlas = source.GetAtlas and source:GetAtlas()
         local alpha = source:GetAlpha()
-        if Readable(atlas) and atlas == c.atlas and Readable(alpha) and alpha == c.alpha then
-            return
-        end
+        if Readable(atlas) and atlas == c.atlas and Readable(alpha) and alpha == c.alpha then return end
     end
     CopyTexture(target, source)
 end
@@ -192,13 +189,11 @@ local function ResolveBindingGlyphs(command)
     if cached then return cached end
     local context = C_KeyBindings.GetBindingContextForAction(command)
     local parts
-    local n = select("#", GetBindingKey(command, 1, context))
-    if n > 0 then
+    if select("#", GetBindingKey(command, 1, context)) > 0 then
         local keys = { GetBindingKey(command, 1, context) }
         for i = 1, #keys do
-            local key = keys[i]
-            if IsBindingForGamePad(key) then
-                parts = InputIconTextureSetUtility.GetInputIconNameFromBindingKey(key)
+            if IsBindingForGamePad(keys[i]) then
+                parts = InputIconTextureSetUtility.GetInputIconNameFromBindingKey(keys[i])
                 break
             end
         end
@@ -224,8 +219,6 @@ local function BindingGlyphs(slot, command)
     SetCachedAtlas(slot.Modifiers[2], atlases[3] or nil)
 end
 
--- The glyph of the key a bar slot really has, where the player moved the eight buttons (ButtonBindings.lua): the game draws
--- the same glyph on a slot whatever key it has. The game's own glyph stays for a slot that has its own key.
 local function BindingPrompt(slot, index)
     local key = index and Addon.ButtonBindings and Addon.ButtonBindings:CustomKey(index)
     if not key then return end
@@ -241,11 +234,14 @@ local function StockTexture(parent, source, owner, layer)
     return texture
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Slot frame creation & drag/drop
+-- ---------------------------------------------------------------------------------------------
+
 local function CreateSlot(parent, template)
     -- Visual frames stay unprotected; Input.lua owns the secure click targets.
     local slot = CreateFrame("Button", nil, parent)
     slot.template = template
-    -- Hidden keyboard buttons may not have run UpdateHotkeys yet.
     slot.bindingAction = template.bindingAction or (template.buttonType or "ACTIONBUTTON") .. template:GetID()
     slot:RegisterForDrag("LeftButton")
     slot:RegisterForClicks("LeftButtonUp")
@@ -313,7 +309,6 @@ function Display:Create()
     for _, button in ipairs(Addon.Layout:GetButtons()) do
         self.slots[#self.slots + 1] = CreateSlot(root, button)
     end
-    -- Detached shoulder indicators use the upper row's original button artwork.
     for i = 1, 2 do
         self.slots[36 + i] = CreateSlot(root, self.slots[12 + i].template)
         self.slots[36 + i]:EnableMouse(false)
@@ -326,818 +321,14 @@ function Display:Create()
         holder:SetFrameLevel(source:GetParent():GetFrameLevel())
         self.art[#self.art + 1] = { source = source, texture = StockTexture(holder, source, nil, "BACKGROUND") }
     end
-    -- The stock page number and its arrows are not drawn: the classic bars have no page to switch.
     root:Hide()
-end
-
--- The stock button a slot is drawn on. The stock main row runs right to left, so it is mirrored. In the 12-slot layout
--- the stock bars split the buttons used with both triggers: 21-24 follow the L2 row and 33-36 close the R2 row. With
--- group set, all eight sit together between the L2 row (13-20) and the R2 row (25-32).
-function Display.PlacementTemplate(slots, i, compact, group)
-    if i <= 12 and not compact then return slots[13 - i].template end
-    if i <= 8 then return slots[9 - i].template end
-    if group and not compact then
-        if i >= 33 and i <= 36 then return slots[i - 8].template end
-        if i >= 25 and i <= 32 then return slots[i + 4].template end
-    end
-    return slots[i].template
-end
-
-function Display:RefreshGeometry()
-    if self.layoutRevision == Addon.Layout.revision then return true end
-    for i, slot in ipairs(self.slots) do
-        local template = slot.template
-        -- Placed at the stock size first (Layout:Place works in UIParent points); ApplyScale sizes the bars afterwards.
-        slot:SetScale(1)
-        local promptScale = Addon.db.promptScale
-        slot.Prompt:SetSize(28 * promptScale, 28 * promptScale)
-        slot.Prompt:SetPoint("TOPRIGHT", 4 * promptScale, 4 * promptScale)
-        slot.promptLow = nil
-        local modifierScale = Addon.db.modifierScale
-        for index, glyph in ipairs(slot.Modifiers) do
-            glyph:SetSize(20 * modifierScale, 20 * modifierScale)
-            glyph:SetPoint("TOPLEFT", ((index - 1) * 13 - 4) * modifierScale, 3 * modifierScale)
-        end
-        local placeOn = Display.PlacementTemplate(self.slots, i, Addon.Layout.compact, Addon.db.groupBoth)
-        if not Addon.Layout:Place(slot, placeOn) then return false end
-        for _, entry in ipairs({
-            { slot.Background, template.SlotBackground }, { slot.SlotArt, template.SlotArt },
-            { slot.Border, template:GetNormalTexture() }, { slot.Checked, template:GetCheckedTexture() },
-            { slot.Pushed, template:GetPushedTexture() },
-            { slot.Glow, template.SpellHighlightTexture or template:GetHighlightTexture() },
-        }) do
-            CopyTexture(entry[1], entry[2])
-            Addon.Layout:Place(entry[1], entry[2], template, template)
-        end
-        slot.Background:SetShown(template.SlotBackground and template.SlotBackground:IsShown() or false)
-        slot.SlotArt:SetShown(template.SlotArt and template.SlotArt:IsShown() or false)
-        slot.Background._cgpTex, slot.SlotArt._cgpTex = nil, nil
-        slot._cgpShoulderInit = nil
-        Addon.Layout:Place(slot.Icon, template.icon, template, template)
-        Addon.Layout:Place(slot.Cooldown, template.cooldown, template, template)
-        slot.iconAnchored = nil
-        if slot.Mask then
-            CopyTexture(slot.Mask, template.IconMask)
-            Addon.Layout:Place(slot.Mask, template.IconMask, template, template)
-        end
-        if template.Count then slot.Count:SetFont(template.Count:GetFont()) end
-        SetCachedVertexColor(slot.Glow, 1, 0.8, 0.25)
-    end
-    for i = 1, 2 do
-        local shoulder = self.slots[36 + i]
-        shoulder:ClearAllPoints()
-        -- Left shoulder stays on the left end. Right shoulder sits on the far
-        -- right of the visible upper row, not beside the left one.
-        local anchorIndex = 13
-        if i == 2 then anchorIndex = (Addon.Layout.compact or Addon.db.groupBoth) and 32 or 36 end
-        shoulder:SetPoint("BOTTOMLEFT", self.slots[anchorIndex], "TOPLEFT", 0, Addon.db.contextGap)
-        if Addon.Layout.compact then
-            local class = self.slots[8 + i]
-            class:ClearAllPoints()
-            class:SetPoint("BOTTOMLEFT", self.slots[14 + i], "TOPLEFT", 0, Addon.db.contextGap)
-        end
-    end
-    for _, entry in ipairs(self.art) do
-        CopyTexture(entry.texture, entry.source)
-        if not Addon.Layout:Place(entry.texture, entry.source) then return false end
-    end
-    self:AlignCompactChrome()
-    -- After the art is copied (that shows it) and placed: a hidden gryphon still sets where the bars are centered.
-    self:ApplyCaps()
-    -- The size the player chose for the bars (barScale), before they are moved to the player's place.
-    self:ApplyScale(Addon.db.barScale or 1)
-    -- The player's own place for the bars (dragged in Edit Mode, EditMode.lua), on top of the computed one.
-    self.offsetX, self.offsetY = 0, 0
-    self:Translate(self:GetOffset())
-    -- An extra: a failure here must not switch the classic bars off.
-    pcall(self.PlaceTotemBar, self)
-    self.layoutRevision = Addon.Layout.revision
-    return true
-end
-
--- UIParent-space edges. Offsets match Layout:Place / SetBottomLeft.
-local function UIBox(region)
-    if not region or not region.GetRect then return end
-    local x, y, w, h = region:GetRect()
-    if not x or not y or not w or not h or w <= 0 or h <= 0 then return end
-    local scale = region:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    return x * scale, (x + w) * scale, y * scale, h * scale, scale
-end
-
--- left and bottom are UIParent points; a region drawn at another scale (a slot under barScale) takes its own units.
-local function MoveX(region, left, bottom)
-    if not region or not left or not bottom then return end
-    local ratio = region.GetEffectiveScale and region:GetEffectiveScale() / UIParent:GetEffectiveScale() or 1
-    if not ratio or ratio <= 0 then ratio = 1 end
-    local clear = region.ClearAllPointsBase or region.ClearAllPoints
-    local set = region.SetPointBase or region.SetPoint
-    clear(region)
-    set(region, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", left / ratio, bottom / ratio)
-end
-
--- The game's default gamepad status-bar position is at the bottom of the screen, underneath the classic buttons.
--- Leave custom Edit Mode positions alone, and move a default bar only far enough to clear visible controls.
-function Display:AvoidDefaultStatusOverlap()
-    if Addon.db.placeStatusBars ~= false or InCombatLockdown() then return end
-    local obstacles = {}
-    local function Add(region)
-        local left, right, bottom, height = UIBox(region)
-        if left then obstacles[#obstacles + 1] = { left, right, bottom, bottom + height } end
-    end
-    -- Treat the classic bar stack (slots and art) as one solid envelope so a status bar cannot wedge
-    -- into the gap between the lower and upper action rows or overlap the end caps.
-    local barLeft, barRight, barBottom, barTop
-    local function IncludeBar(region)
-        local left, right, bottom, height = UIBox(region)
-        if left then
-            barLeft = barLeft and math.min(barLeft, left) or left
-            barRight = barRight and math.max(barRight, right) or right
-            barBottom = barBottom and math.min(barBottom, bottom) or bottom
-            barTop = barTop and math.max(barTop, bottom + height) or (bottom + height)
-        end
-    end
-    for i, slot in ipairs(self.slots or {}) do
-        if i <= 8 or slot:IsShown() then IncludeBar(slot) end
-    end
-    for _, entry in ipairs(self.art or {}) do
-        local tex = entry.texture
-        if tex and tex:IsShown() and (tex.GetAlpha == nil or tex:GetAlpha() > 0) then IncludeBar(tex) end
-    end
-    if barLeft then obstacles[#obstacles + 1] = { barLeft, barRight, barBottom, barTop } end
-    for _, frame in pairs({ BagsBar, MicroMenuContainer }) do
-        if frame:IsShown() and frame:GetAlpha() > 0 then Add(frame) end
-    end
-    -- Process Main (bottom) before Secondary (above Main) to preserve Blizzard's native stacking order,
-    -- and iterate with an explicit count so a nil frame never stops the loop.
-    local bars = { [1] = MainStatusTrackingBarContainer, [2] = SecondaryStatusTrackingBarContainer }
-    local function Default(frame)
-        return frame and frame.IsInDefaultPosition and frame:IsInDefaultPosition()
-    end
-    for i = 1, 2 do
-        local frame = bars[i]
-        if frame and frame:IsShown() and not Default(frame) then Add(frame) end
-    end
-    local moved = self.defaultStatusMoved or {}
-    self.defaultStatusMoved = moved
-    local screenHeight = UIParent and UIParent.GetHeight and UIParent:GetHeight()
-    for i = 1, 2 do
-        local frame = bars[i]
-        if frame and frame:IsShown() and Default(frame) then
-            local left, right, bottom, height, scale = UIBox(frame)
-            if left and scale > 0 then
-                local base = moved[frame]
-                local baseLeft, baseBottom = base and base[1] or left, base and base[2] or bottom
-                local baseRight = baseLeft + (right - left)
-                local target, changed = baseBottom, true
-                while changed do
-                    changed = false
-                    for _, box in ipairs(obstacles) do
-                        if baseLeft < box[2] and baseRight > box[1] and target < box[4] + 4 and target + height > box[3] - 4 then
-                            target, changed = box[4] + 4, true
-                        end
-                    end
-                end
-                if screenHeight and screenHeight > height and target + height > screenHeight then
-                    target = screenHeight - height
-                end
-                if target > baseBottom + 0.5 then
-                    if not base then moved[frame] = { baseLeft, baseBottom } end
-                    if math.abs(target - bottom) > 0.5 then
-                        Addon.Layout:SetBottomLeft(frame, baseLeft / scale, target / scale)
-                    end
-                elseif base then
-                    moved[frame] = nil
-                    local snapshot = Addon.Layout.originals and Addon.Layout.originals[frame]
-                    if not (snapshot and Addon.Layout.Apply and Addon.Layout.Apply(frame, snapshot)) then
-                        Addon.Layout:SetBottomLeft(frame, baseLeft / scale, baseBottom / scale)
-                    end
-                    target = baseBottom
-                end
-                obstacles[#obstacles + 1] = { baseLeft, baseRight, target, target + height }
-            end
-        end
-    end
-end
-
-function Display:AlignCompactChrome()
-    if not Addon.Layout.compact then
-        local border = self.art and self.art[1] and self.art[1].texture
-        if border then border:SetWidth(border:GetWidth() - (Addon.Layout.cutWidth or 0)) end
-        if Addon.db.hideMenu == true then self:PlaceMicroMenuRight() end
-        return
-    end
-    -- Work from one set of measured positions; later moves never re-read rects.
-    local boxes = {}
-    for i, slot in ipairs(self.slots) do
-        local regionLeft, regionRight, bottom = UIBox(slot)
-        if regionLeft then boxes[i] = { regionLeft, regionRight, bottom } end
-    end
-    -- Fixed slot sets: the layout must not depend on which slots happen to be
-    -- visible when it is rebuilt (a class action can appear later).
-    local function Span(indices)
-        local spanLeft, spanRight
-        for _, i in ipairs(indices) do
-            local box = boxes[i]
-            if box then
-                spanLeft = spanLeft and math.min(spanLeft, box[1]) or box[1]
-                spanRight = spanRight and math.max(spanRight, box[2]) or box[2]
-            end
-        end
-        return spanLeft, spanRight
-    end
-    local bottomLeft, bottomRight = Span({ 1, 2, 3, 4, 5, 6, 7, 8 })
-    local upperLeft, upperRight = Span({ 13, 14, 15, 16, 17, 18, 19, 20, 25, 26, 27, 28, 29, 30, 31, 32 })
-    if not bottomLeft or not upperLeft then
-        self:PlaceMicroMenuRight()
-        return
-    end
-
-    -- Classic stack: the L2 half starts above the first bottom slot. Class
-    -- actions and shoulder indicators sit on the upper row and move with it.
-    local dx = bottomLeft - upperLeft
-    for _, range in ipairs({ { 9, 10 }, { 13, 38 } }) do
-        for i = range[1], range[2] do
-            local box = boxes[i]
-            if box then box[1], box[2] = box[1] + dx, box[2] + dx end
-        end
-    end
-    upperLeft, upperRight = upperLeft + dx, upperRight + dx
-
-    -- Bags close the space the micro menu used to fill: right-aligned under
-    -- the R2 half, never closer to the bottom row than the gap between halves.
-    local bagsLeft, bagsBottom, bagsScale, bagsRight
-    -- Bags kept by the layout (placeBags off) stay where Edit Mode puts them.
-    if BagsBar and BagsBar:IsShown() and not Addon.Layout:Keeps(BagsBar) then
-        local regionLeft, regionRight, bottom, _, scale = UIBox(BagsBar)
-        if regionLeft then
-            local gap = boxes[20] and boxes[25] and math.max(0, boxes[25][1] - boxes[20][2]) or 0
-            bagsLeft = math.max(bottomRight + gap, upperRight - (regionRight - regionLeft))
-            bagsRight, bagsBottom, bagsScale = bagsLeft + regionRight - regionLeft, bottom, scale
-        end
-    end
-
-    local left, right = math.min(bottomLeft, upperLeft), math.max(bottomRight, upperRight, bagsRight or bottomRight)
-    local shouldersLeft, shouldersRight = Span({ 37, 38 })
-    if shouldersLeft then left, right = math.min(left, shouldersLeft), math.max(right, shouldersRight) end
-
-    local buttonScale = (MainActionBar and MainActionBar:GetEffectiveScale() or UIParent:GetEffectiveScale()) / UIParent:GetEffectiveScale()
-    local overlap = 30 * buttonScale
-    local pad = 6 * buttonScale
-    local leftTex = self.art[2] and self.art[2].texture
-    local rightTex = self.art[3] and self.art[3].texture
-    local border = self.art[1] and self.art[1].texture
-    local leftLeft, leftRight = UIBox(leftTex)
-    local rightLeft, rightRight = UIBox(rightTex)
-    local borderLeft, borderRight, borderBottom, _, borderScale = UIBox(border)
-    local statusPoints = {}
-    for _, frame in ipairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
-        local frameLeft, _, bottom, _, scale = UIBox(frame)
-        if frameLeft and not Addon.Layout:Keeps(frame) then statusPoints[frame] = { frameLeft, bottom, scale } end
-    end
-
-    local leftShift = leftRight and ((left + overlap) - leftRight) or 0
-    local rightShift = rightLeft and ((right - overlap) - rightLeft) or 0
-    local outerLeft = (leftLeft or left) + leftShift
-    local outerRight = (rightRight or right) + rightShift
-    local centerShift = UIParent:GetWidth() / 2 - (outerLeft + outerRight) / 2
-
-    for i, slot in ipairs(self.slots) do
-        local box = boxes[i]
-        if box then MoveX(slot, box[1] + centerShift, box[3]) end
-    end
-    local snapshot = {}
-    local function Remember(region)
-        if not region or snapshot[region] then return end
-        local regionLeft, _, bottom = UIBox(region)
-        if regionLeft then snapshot[region] = { regionLeft, bottom } end
-    end
-    for _, entry in ipairs(self.art) do Remember(entry.texture) end
-    for region, point in pairs(snapshot) do
-        local shift = centerShift
-        if region == leftTex then shift = centerShift + leftShift
-        elseif region == rightTex then shift = centerShift + rightShift end
-        MoveX(region, point[1] + shift, point[2])
-    end
-    if border and borderLeft and borderRight and borderScale and borderScale > 0 then
-        local fittedLeft = math.max(borderLeft, left - pad) + centerShift
-        local fittedRight = math.min(borderRight, right + pad) + centerShift
-        if fittedRight > fittedLeft then
-            MoveX(border, fittedLeft, borderBottom)
-            border:SetWidth((fittedRight - fittedLeft) / borderScale)
-        end
-    end
-
-    local span = right - left
-    for _, frame in ipairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
-        local point = statusPoints[frame]
-        if point and point[3] > 0 then
-            Addon.Layout:SetStatusWidth(frame, span / point[3])
-            Addon.Layout:SetBottomLeft(frame, (left + centerShift) / point[3], point[2] / point[3])
-        end
-    end
-    if bagsLeft and bagsScale and bagsScale > 0 then
-        Addon.Layout:SetBottomLeft(BagsBar, (bagsLeft + centerShift) / bagsScale, bagsBottom / bagsScale)
-    end
-    self:PlaceMicroMenuRight()
-end
-
--- The slots the totem bar has to clear: the upper row, with the class actions and the shoulder indicators over it. A
--- fixed set, so its place does not depend on which of them are showing.
-local TOTEM_CLEARANCE = { 9, 10 }
-for i = 13, 38 do TOTEM_CLEARANCE[#TOTEM_CLEARANCE + 1] = i end
-
--- The totem bar goes above the classic bars, at the left end of the bottom row (Layout:PlaceTotemBar).
-function Display:PlaceTotemBar()
-    local left = UIBox(self.slots[1])
-    local top
-    for _, i in ipairs(TOTEM_CLEARANCE) do
-        local _, _, bottom, height = UIBox(self.slots[i])
-        if bottom and (not top or bottom + height > top) then top = bottom + height end
-    end
-    if left and top then Addon.Layout:PlaceTotemBar(left, top) end
-end
-
--- The frame-rate display hangs off the micro menu (FramerateFrameMixin:UpdatePosition), so it would go with a hidden menu.
--- While the menu is hidden it sits at the bottom right corner instead; the game's own anchor comes back with the menu.
-function Display:AnchorFramerate(hidden)
-    local frame = FramerateFrame
-    if not frame then return end
-    if hidden then
-        pcall(function()
-            frame:ClearAllPoints()
-            frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -5, Addon.db.menuBottom)
-        end)
-        self.fpsMoved = true
-    elseif self.fpsMoved then
-        self.fpsMoved = nil
-        pcall(function()
-            if MicroMenu and MicroMenu.UpdateFramerateFrameAnchor then
-                MicroMenu:UpdateFramerateFrameAnchor(FrameUtil.GetScreenQuadrant(MicroMenuContainer))
-            end
-        end)
-    end
-end
-
--- The micro menu otherwise covers the quest tracker or the bottom row.
--- Keep it on the right edge, flush with the bottom unless the user adds a gap.
-function Display:PlaceMicroMenuRight()
-    local menu = MicroMenuContainer
-    if not menu then return end
-    local scale = menu:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    if not scale or scale <= 0 then return end
-    local width, height = menu:GetWidth() * scale, menu:GetHeight() * scale
-    if not width or width < 8 or not height or height < 8 then return end
-    if Addon.db.hideMenu == true then
-        -- Invisible and out of reach of the mouse: well past the right edge of the screen (also when Edit Mode keeps it).
-        -- Edit Mode systems are clamped to the screen, which would pull it back (invisible, but still clickable).
-        Addon.Layout:UnhookFrom(menu)
-        menu:SetAlpha(0)
-        self:AnchorFramerate(true)
-        if menu.IsClampedToScreen and menu:IsClampedToScreen() then
-            menu:SetClampedToScreen(false)
-            self.menuUnclamped = true
-        end
-        Addon.Layout:SetBottomLeft(menu, (UIParent:GetWidth() + 64) / scale, Addon.db.menuBottom / scale)
-        return
-    end
-    if menu:GetAlpha() ~= 1 then menu:SetAlpha(1) end
-    if self.menuUnclamped then menu:SetClampedToScreen(true); self.menuUnclamped = nil end
-    self:AnchorFramerate(false)
-    -- A menu kept by the layout (placeMenu off) stays where Edit Mode puts it.
-    if Addon.Layout:Keeps(menu) then return end
-    local margin = Addon.db.menuRight
-    local x = UIParent:GetWidth() - width - margin
-    if x < margin then x = margin end
-    Addon.Layout:SetBottomLeft(menu, x / scale, Addon.db.menuBottom / scale)
-end
-
--- The gryphons at the two ends (the stock end caps' art, self.art[2] and [3]), each shown or hidden by its own setting.
-function Display:ApplyCaps()
-    local art = self.art
-    if not art then return end
-    if art[2] then art[2].texture:SetShown(Addon.db.showLeftCap ~= false) end
-    if art[3] then art[3].texture:SetShown(Addon.db.showRightCap ~= false) end
-end
-
--- The classic bars at the size the player chose (barScale, 1 = the stock size), grown or shrunk about the middle of their
--- bottom edge so they stay centered on the bottom of the screen. Slots are scaled whole (icon, cooldown, prompts and all),
--- the art is resized, and the managed stock frames follow. In compact mode the menu stays at the screen edge.
-function Display:ApplyScale(scale)
-    if not scale or math.abs(scale - 1) < 0.001 then return end
-    local own, stock = self:Regions()
-    local boxes, left, right, bottom = {}, nil, nil, nil
-    for index, region in ipairs(own) do
-        local regionLeft, regionRight, regionBottom, height = UIBox(region)
-        if regionLeft then
-            boxes[#boxes + 1] = { region, regionLeft, regionRight, regionBottom, height }
-            -- Keep the pivot stable when caps, class actions or other slots change visibility.
-            local slot = index <= #self.slots
-            local spare = slot and Addon.Layout.compact and
-                ((index >= 11 and index <= 12) or (index >= 21 and index <= 24) or (index >= 33 and index <= 36))
-            if not spare then
-                left, right = math.min(left or regionLeft, regionLeft), math.max(right or regionRight, regionRight)
-                bottom = math.min(bottom or regionBottom, regionBottom)
-            end
-        end
-    end
-    if not left then return end
-    local stockBoxes = {}
-    for _, frame in ipairs(stock) do
-        local frameLeft, frameRight, frameBottom, _, ratio = UIBox(frame)
-        if frameLeft and ratio > 0 then stockBoxes[#stockBoxes + 1] = { frame, frameLeft, frameRight, frameBottom, ratio } end
-    end
-    local pivotX, pivotY = (left + right) / 2, bottom
-    local function X(x) return pivotX + (x - pivotX) * scale end
-    local function Y(y) return pivotY + (y - pivotY) * scale end
-    for _, box in ipairs(boxes) do
-        local region = box[1]
-        if region:IsObjectType("Frame") then
-            region:SetScale(scale)
-        else
-            region:SetSize((box[3] - box[2]) * scale, box[5] * scale)
-        end
-        MoveX(region, X(box[2]), Y(box[4]))
-    end
-    for _, box in ipairs(stockBoxes) do
-        local frame, ratio = box[1], box[5]
-        local base = frame:GetScale()
-        local scaled, setScale = base * scale, frame.SetScaleBase or frame.SetScale
-        setScale(frame, scaled)
-        self.stockScales = self.stockScales or {}
-        self.stockScales[frame] = { base = base, applied = scaled }
-        ratio = ratio * scale
-        Addon.Layout:SetBottomLeft(frame, X(box[2]) / ratio, Y(box[4]) / ratio)
-    end
-    local menu = MicroMenuContainer
-    if Addon.Layout.compact and menu and Addon.db.hideMenu ~= true and not Addon.Layout:Keeps(menu) then
-        local base = menu:GetScale()
-        local scaled, setScale = base * scale, menu.SetScaleBase or menu.SetScale
-        setScale(menu, scaled)
-        self.stockScales = self.stockScales or {}
-        self.stockScales[menu] = { base = base, applied = scaled }
-        self:PlaceMicroMenuRight()
-    end
-end
-
--- Restore only scales that are still ours before measuring a new layout.
-function Display:ResetStockScales()
-    if InCombatLockdown() then return end
-    for frame, saved in pairs(self.stockScales or {}) do
-        if math.abs(frame:GetScale() - saved.applied) < 0.0001 then
-            (frame.SetScaleBase or frame.SetScale)(frame, saved.base)
-        end
-    end
-    self.stockScales = nil
-end
-
--- Where the player put the bars, as an offset from their computed place in UIParent points. While the Edit Mode
--- selection is being dragged (EditMode.lua), the drag so far is added on top of the saved offset.
-function Display:GetOffset()
-    return (Addon.db.barX or 0) + (self.dragX or 0), (Addon.db.barY or 0) + (self.dragY or 0)
-end
-
--- Stock frames that travel with the classic bars; the compact menu stays at the screen edge.
-local function TravellingFrames()
-    local frames = {}
-    for _, frame in ipairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
-        if frame and not Addon.Layout:Keeps(frame) then frames[#frames + 1] = frame end
-    end
-    if BagsBar and BagsBar:IsShown() and not Addon.Layout:Keeps(BagsBar) then
-        frames[#frames + 1] = BagsBar
-    end
-    if not Addon.Layout.compact and MicroMenuContainer and Addon.db.hideMenu ~= true
-        and MicroMenuContainer:IsShown() and not Addon.Layout:Keeps(MicroMenuContainer) then
-        frames[#frames + 1] = MicroMenuContainer
-    end
-    return frames
-end
-
--- Every region the classic bars are drawn with, own (slots, art) and stock.
-function Display:Regions()
-    local own, stock = {}, {}
-    for _, slot in ipairs(self.slots or {}) do own[#own + 1] = slot end
-    for _, entry in ipairs(self.art or {}) do own[#own + 1] = entry.texture end
-    for _, frame in ipairs(TravellingFrames()) do
-        if frame then stock[#stock + 1] = frame end
-    end
-    return own, stock
-end
-
--- Moves the whole set of classic bars by dx, dy UIParent points. Every place is measured before anything moves: the
--- shoulder indicators hang from slots, so measuring after a move would shift them twice.
-function Display:Translate(dx, dy)
-    dx, dy = dx or 0, dy or 0
-    if math.abs(dx) < 0.01 and math.abs(dy) < 0.01 then return end
-    local own, stock = self:Regions()
-    local places = {}
-    for _, list in ipairs({ own, stock }) do
-        for _, region in ipairs(list) do
-            local left, _, bottom, _, scale = UIBox(region)
-            if left and scale and scale > 0 then places[#places + 1] = { region, left, bottom, scale, list == stock } end
-        end
-    end
-    for _, place in ipairs(places) do
-        local region, left, bottom, scale = place[1], place[2] + dx, place[3] + dy, place[4]
-        if place[5] then
-            Addon.Layout:SetBottomLeft(region, left / scale, bottom / scale)
-        else
-            MoveX(region, left, bottom)
-        end
-    end
-    self.offsetX, self.offsetY = (self.offsetX or 0) + dx, (self.offsetY or 0) + dy
-end
-
--- Brings the bars on screen to the wanted offset without rebuilding them (each frame of an Edit Mode drag).
-function Display:FollowOffset()
-    if not self.root or not self.root:IsShown() or not self.offsetX or InCombatLockdown() then return end
-    local x, y = self:GetOffset()
-    self:Translate(x - self.offsetX, y - self.offsetY)
-end
-
--- The rectangle the classic bars cover on screen, in UIParent points: left, bottom, right, top.
-function Display:Bounds()
-    if not self.root or not self.root:IsShown() then return end
-    local own, stock = self:Regions()
-    local left, bottom, right, top
-    for _, list in ipairs({ own, stock }) do
-        for _, region in ipairs(list) do
-            if region:IsShown() and (region.GetAlpha == nil or region:GetAlpha() > 0) then
-                local regionLeft, regionRight, regionBottom, height = UIBox(region)
-                if regionLeft then
-                    left = math.min(left or regionLeft, regionLeft)
-                    right = math.max(right or regionRight, regionRight)
-                    bottom = math.min(bottom or regionBottom, regionBottom)
-                    top = math.max(top or regionBottom + height, regionBottom + height)
-                end
-            end
-        end
-    end
-    if left then return left, bottom, right, top end
-end
-
--- The native action editor ("Bind to Action Bar", "Edit Action Bar") draws its
--- own crossbar from a separate page unit. Its buttons are read here exactly like
--- the main HUD's, so the classic bars stay on screen while the editor is open.
--- Setting "padKeyboard": the pairs (controller storage slot, keyboard bar action slot) of the first page of the four standard
--- bars. The action editor writes the first, the bars show and press the second.
-local function ActionState(slot)
-    local kind, id, sub = GetActionInfo(slot)
-    return tostring(kind) .. ":" .. tostring(id) .. ":" .. tostring(sub)
-end
-
-function Display:EditorPairs()
-    local native = GamepadMainActionBarFrame
-    local base = native and native.PageUnit and native.PageUnit.actionBars
-    if not base or not self.slots then return end
-    local pairsList = {}
-    for group, key in ipairs({ "topBar", "leftBar", "rightBar", "bottomBar" }) do
-        local bar = base[key]
-        for index = 1, 8 do
-            local button = bar and bar.actionButtons and bar.actionButtons[index]
-            local pageSlot = button and button.GetGamepadPageUnitSlotID and button:GetGamepadPageUnitSlotID()
-            if pageSlot and GamepadActionBarBindingUtil.IsBindablePageUnitSlotID(pageSlot) then
-                local storage = GamepadActionBarBindingUtil.GetGamepadStorageSlotIndexFromPageAndPageUnitSlotID(1, pageSlot)
-                local place = Addon.Input.PadSlot(group, index)
-                local template = place and self.slots[place] and self.slots[place].template
-                local action = template and template.action
-                if storage and Readable(action) and type(action) == "number" and action > 0 then
-                    pairsList[#pairsList + 1] = { storage, action }
-                end
-            end
-        end
-    end
-    return pairsList
-end
-
--- Remembers what the controller storage holds when the action editor opens, after making the storage a copy of the keyboard
--- bars (the editor shows, picks up and clears what is in it, so it has to hold what the bars hold). Both ways: what the
--- keyboard bars have goes to the editor now, what the editor changed goes back to them when it closes (SyncEditor).
-local function PickupFlyout(flyoutID)
-    if not flyoutID or not C_SpellBook or not C_SpellBook.GetNumSpellBookSkillLines or not Enum or not Enum.SpellBookSpellBank then
-        return
-    end
-    local bank = Enum.SpellBookSpellBank.Player
-    local flyoutType = Enum.SpellBookItemType and Enum.SpellBookItemType.Flyout
-    if not flyoutType then return end
-    local lines = C_SpellBook.GetNumSpellBookSkillLines() or 0
-    for line = 1, lines do
-        local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
-        if info and info.itemIndexOffset and info.numSpellBookItems then
-            for i = 1, info.numSpellBookItems do
-                local idx = info.itemIndexOffset + i
-                local item = C_SpellBook.GetSpellBookItemInfo(idx, bank)
-                if item and item.itemType == flyoutType and item.actionID == flyoutID then
-                    C_SpellBook.PickupSpellBookItem(idx, bank)
-                    return
-                end
-            end
-        end
-    end
-end
-
--- Resolves known spells inside a Blizzard SpellFlyout (highest known rank per spell name), plus single/active spell IDs.
-function Addon.FlyoutSpells(flyoutID)
-    if not Readable(flyoutID) or not flyoutID or not GetFlyoutInfo or not GetFlyoutSlotInfo then
-        return {}, nil, nil, nil
-    end
-    local ok, name, _, numSlots, isKnown = pcall(GetFlyoutInfo, flyoutID)
-    local flyName = ok and Readable(name) and name or nil
-    if not ok or not Readable(isKnown) or not isKnown or not Readable(numSlots) or type(numSlots) ~= "number" or numSlots <= 0 then
-        return {}, nil, nil, flyName
-    end
-    local spells, byName = {}, {}
-    local active
-    for i = 1, numSlots do
-        local sok, spellID, overrideSpellID, slotKnown, spellName = pcall(GetFlyoutSlotInfo, flyoutID, i)
-        if sok and Readable(slotKnown) and slotKnown and Readable(spellID) and spellID then
-            local petSkip = false
-            if GetCallPetSpellInfo then
-                local pok, petIndex, petName = pcall(GetCallPetSpellInfo, spellID)
-                if pok and Readable(petIndex) and petIndex and Readable(petName) and (not petName or petName == "") then
-                    petSkip = true
-                end
-            end
-            if not petSkip then
-                local castID = (Readable(overrideSpellID) and overrideSpellID) or spellID
-                local readableName = Readable(spellName) and spellName or nil
-                local key = readableName or castID
-                local idx = byName[key]
-                local entry = { id = castID, base = spellID, name = readableName }
-                if idx then
-                    spells[idx] = entry
-                else
-                    idx = #spells + 1
-                    byName[key] = idx
-                    spells[idx] = entry
-                end
-                if not active and C_Spell and C_Spell.IsActiveSpell then
-                    local aok, isAct = pcall(C_Spell.IsActiveSpell, castID)
-                    if aok and Readable(isAct) and isAct then active = castID end
-                end
-            end
-        end
-    end
-    local single = #spells == 1 and spells[1].id or nil
-    return spells, single, active, flyName
-end
-
--- Puts a copy of the action in `slot` on the cursor, for the kinds of action that can be picked up again.
-local function PickupCopy(slot)
-    local kind, id = GetActionInfo(slot)
-    ClearCursor()
-    if not id then return false end
-    if kind == "spell" then
-        C_Spell.PickupSpell(id)
-    elseif kind == "item" then
-        C_Item.PickupItem(id)
-    elseif kind == "macro" then
-        PickupMacro(id)
-    elseif kind == "flyout" then
-        PickupFlyout(id)
-    end
-    return GetCursorInfo() ~= nil
-end
-
-function Display:SnapshotEditor()
-    if InCombatLockdown() or GetCursorInfo() then return end
-    local list = self:EditorPairs()
-    if not list then return end
-    local snapshot = {}
-    for _, pair in ipairs(list) do
-        local storage, action = pair[1], pair[2]
-        if ActionState(storage) ~= ActionState(action) then
-            if not GetActionInfo(action) then
-                -- Nothing on the keyboard bar: what the controller storage holds stays (it is the player's own layout of
-                -- before; nothing of it reaches the keyboard bar unless the editor changes it).
-            elseif PickupCopy(action) then
-                PlaceAction(storage)
-            elseif GetActionInfo(storage) then
-                -- A kind that cannot be copied (a flyout, a mount): the slot shows empty rather than a stale action that
-                -- the editor could then move onto the keyboard bar.
-                PickupAction(storage)
-            end
-            ClearCursor()
-        end
-        snapshot[storage] = ActionState(storage)
-    end
-    self.editorSnapshot = snapshot
-end
-
--- When the editor has closed: every controller storage slot it changed is copied to the keyboard bar slot at the same place
--- (the action that was there goes), and a slot it emptied empties that keyboard slot. Outside combat, with an empty cursor.
-function Display:SyncEditor()
-    local snapshot = self.editorSnapshot
-    if not snapshot then return end
-    if InCombatLockdown() or GetCursorInfo() then return end
-    self.editorSnapshot = nil
-    local list = self:EditorPairs()
-    local moved = 0
-    for _, pair in ipairs(list or {}) do
-        local storage, action = pair[1], pair[2]
-        local before = snapshot[storage]
-        if before and ActionState(storage) ~= before then
-            if GetActionInfo(storage) then
-                if PickupCopy(storage) then
-                    PlaceAction(action)
-                else
-                    -- A kind that cannot be picked up again: it moves.
-                    PickupAction(storage)
-                    PlaceAction(action)
-                end
-            else
-                PickupAction(action)
-            end
-            ClearCursor()
-            moved = moved + 1
-        end
-    end
-    if moved > 0 then
-        if Addon.Input then Addon.Input.flyoutsDirty = true end
-        Display:InvalidateFlyoutCache()
-        Addon:Print(Addon.L.editorSynced:format(moved))
-        Addon:QueueRefresh(true)
-    end
-end
-
-function Display:IsBarEditing()
-    return GamepadActionBarEditFrame ~= nil and GamepadActionBarEditFrame:IsShown()
-end
-
-local PAGE_EXTRA_BAR_KEYS = { "FriendlyTargetingActionBar", "HostileTargetingActionBar", "ShortcutsActionBar" }
-local CLASS_ACTION_KEYS = { "LeftClassAction", "RightClassAction" }
-local pageUnitBars = {}
-
-local function PageUnitBars(unit)
-    if not unit or not unit.actionBars then return end
-    wipe(pageUnitBars)
-    for _, bar in pairs(unit.actionBars) do pageUnitBars[#pageUnitBars + 1] = bar end
-    for i = 1, #PAGE_EXTRA_BAR_KEYS do
-        local bar = unit[PAGE_EXTRA_BAR_KEYS[i]]
-        if bar then pageUnitBars[#pageUnitBars + 1] = bar end
-    end
-    return pageUnitBars
-end
-
--- Returns the host frame, the page unit to read, its bars, and whether that is
--- the editor's page unit.
-function Display:GetBars()
-    if self:IsBarEditing() then
-        local bars = PageUnitBars(GamepadActionBarEditFrame.PageUnit)
-        if bars then return GamepadActionBarEditFrame, GamepadActionBarEditFrame.PageUnit, bars, true end
-    end
-    local native = GamepadMainActionBarFrame
-    local unit = native and native.PageUnit
-    local bars = PageUnitBars(unit)
-    if bars then return native, unit, bars, false end
-end
-
--- Edit Mode (HUD layout editing) is open.
-function Display:IsEditing()
-    return EditModeManagerFrame ~= nil and EditModeManagerFrame:IsEditModeActive()
-end
-
--- The stock page unit fades to this alpha while a bar button's selection radial is open
--- (Blizzard_GamepadActionBars/PageUnit.lua, FLYOUT_INACTIVE_ALPHA). The classic bars follow it.
-local FLYOUT_ALPHA = 0.35
-
--- True while a selection radial (a flyout) is open: the warrior's stances, the druid's forms, the paladin's auras
--- and the pet commands hang off a class action, any other radial off a bar button.
-function Display:IsFlyoutOpen(bars, unit)
-    for i = 1, #bars do
-        local buttons = bars[i].actionButtons
-        if buttons then
-            for j = 1, #buttons do
-                local source = buttons[j]
-                if source.IsPopupOpen and source:IsPopupOpen() then return true end
-            end
-        end
-    end
-    for i = 1, #CLASS_ACTION_KEYS do
-        local source = unit[CLASS_ACTION_KEYS[i]]
-        if source and source.IsPopupOpen and source:IsPopupOpen() then return true end
-    end
-    return false
-end
-
--- Edit Mode keeps the classic bars: they get a selection box of their own there (EditMode.lua) and can be dragged.
--- Going native for it put the stock gamepad crossbar up instead, which cannot place the classic bars, and the classic
--- bars had no place in the editor at all. A radial needs no native view: the game draws, focuses and drives it itself and shows it
--- over whatever HUD is up (its frame hangs off UIParent and the button it belongs to moves into it, so the faded
--- stock bar hides neither). The classic bars stay and fade while it is open (Refresh). Going native for it put the
--- bags, micro menu, status bars and chat back in their stock places for as long as it was open, and in combat for
--- the rest of the fight, because the classic bars cannot be built then. Only the action editor's own radials stay
--- native: its bars are drawn above the editor's dimmed screen (SetLayer), which would put them over the radial.
-function Display:NeedsNativeView(bars, unit, editing)
-    return editing and self:IsFlyoutOpen(bars, unit) or false
 end
 
 function Display:GetDragAction(slot)
     if InCombatLockdown() or self.barEditing then return end
-    -- Resolve the current page/override before a hardware-driven edit.
     Addon:Refresh()
     if not Addon.classicVisible then return end
     if slot.keyboardSlot then
-        -- A spare slot mirroring the keyboard bar: plain action-bar storage, even when empty.
         local action = ActionOf(slot, slot.keyboardSource or slot.template)
         if type(action) == "number" and action > 0 then return action, false end
         return
@@ -1177,9 +368,12 @@ function Display:ReceiveSlot(slot)
     else
         PlaceAction(action)
     end
-    -- Leave any displaced action on the cursor so it can be placed elsewhere.
     Addon:QueueRefresh()
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Source hooks, cooldown mirroring, portraits & foreign button text mirroring
+-- ---------------------------------------------------------------------------------------------
 
 function Display:HookSource(source, bar)
     if self.hooked[source] then return end
@@ -1191,9 +385,6 @@ function Display:HookSource(source, bar)
                 hooksecurefunc(cooldown, method, function(_, ...)
                     local slot = self.slotBySource and self.slotBySource[source]
                     if not slot then return end
-                    -- Secret times cannot cross into addon execution through
-                    -- SetCooldown/SetCooldownFromExpirationTime. Re-read the
-                    -- cooldown through the duration object API instead.
                     if not AllReadable(...) then
                         self:MirrorCooldown(slot, source, bar)
                         return
@@ -1252,8 +443,6 @@ local function RegionShown(region)
     return shown == true
 end
 
--- The keyboard empty-slot emblem sits in the same window as the action icon.
--- Leaving it up makes every button, filled or not, look like it holds a second icon.
 local function PresentActionIcon(slot, icon)
     CopyTexture(slot.Icon, icon)
     if slot.SlotArt:IsShown() then slot.SlotArt:Hide() end
@@ -1269,9 +458,6 @@ local function PresentActionIcon(slot, icon)
     end
 end
 
--- A unit portrait (party members, the player, the pet, the assist target, the focus on the targeting bars) is not a file
--- or an atlas: the game fills the stock texture with SetPortraitTexture, and a texture copy cannot carry it over. So the
--- slot asks for the same portrait itself, through a round mask like the game's.
 local function PortraitUnit(source, icon)
     if not source.SpecialActionIcon or icon ~= source.SpecialActionIcon or not source.GetAttribute then return end
     if source:GetAttribute("type") ~= "target" then return end
@@ -1307,15 +493,11 @@ local function PresentEmptySlot(slot)
     if not slot.Background:IsShown() then slot.Background:Show() end
 end
 
--- A stock empty slot plate, so the 12-slot main row has no gaps.
 function Display:ShowPlaceholder(slot)
     self:UpdateSlot(slot, nil)
     if not slot.Background:IsShown() then slot.Background:Show() end
 end
 
--- Extended layout: a main-row position without a native gamepad action (the second
--- class action, and the two spare slots) shows the keyboard bar's button at the same
--- position. Its key (9, 0, -, =) uses that action, so the key works on the classic bar.
 function Display:ShowKeyboardSlot(slot)
     local source = slot.template
     local action = ActionOf(slot, source)
@@ -1329,18 +511,25 @@ function Display:ShowKeyboardSlot(slot)
     end
 end
 
--- Other addons draw on the native action buttons: SpellDamageInfo's damage and healing numbers, bar addons' labels.
--- Those buttons are faded while the classic bars show, so their text is copied onto the slot. The button's own texts
--- (key, count, macro name) are drawn by the slot already, and named regions belong to Blizzard's template.
 local BLIZZARD_TEXT_KEYS = { "HotKey", "Count", "Name", "RangeIndicator" }
 
 local function IsForeignText(region, source)
-    -- RangeIndicator is the gamepad button's own unnamed dot (tinted red when out of range), not another addon's text.
     for i = 1, #BLIZZARD_TEXT_KEYS do
         if region == source[BLIZZARD_TEXT_KEYS[i]] then return false end
     end
     if type(region.GetObjectType) ~= "function" or region:GetObjectType() ~= "FontString" then return false end
     return region:GetName() == nil
+end
+
+local function SyncTextColor(mirror, region, c)
+    local r, g, b, a = region:GetTextColor()
+    if not (Readable(r) and Readable(g) and Readable(b) and Readable(a)) then
+        c.r = nil
+        mirror:SetTextColor(r, g, b, a)
+    elseif c.r ~= r or c.g ~= g or c.b ~= b or c.a ~= a then
+        c.r, c.g, c.b, c.a = r, g, b, a
+        mirror:SetTextColor(r, g, b, a)
+    end
 end
 
 local function CopyForeignText(mirror, region, slot, now)
@@ -1358,17 +547,9 @@ local function CopyForeignText(mirror, region, slot, now)
     local rev = Display.layoutRevision
     if c.shown == true and c.text == text and c.region == region and c.slot == slot
         and c.rev == rev and c.styleAt and (now - c.styleAt) < 1.0 then
-        local r, g, b, a = region:GetTextColor()
-        if not (Readable(r) and Readable(g) and Readable(b) and Readable(a)) then
-            c.r = nil
-            mirror:SetTextColor(r, g, b, a)
-        elseif c.r ~= r or c.g ~= g or c.b ~= b or c.a ~= a then
-            c.r, c.g, c.b, c.a = r, g, b, a
-            mirror:SetTextColor(r, g, b, a)
-        end
+        SyncTextColor(mirror, region, c)
         return
     end
-    -- Preserve the native text's relative size while letting it follow the classic slot's scale.
     local ratio = 1
     local regionScale, mirrorScale = region:GetEffectiveScale(), mirror:GetEffectiveScale()
     if Readable(regionScale) and Readable(mirrorScale) and regionScale and mirrorScale and mirrorScale > 0 then
@@ -1383,14 +564,7 @@ local function CopyForeignText(mirror, region, slot, now)
             mirror:SetFont(font, scaled, flags)
         end
     end
-    local r, g, b, a = region:GetTextColor()
-    if not (Readable(r) and Readable(g) and Readable(b) and Readable(a)) then
-        c.r = nil
-        mirror:SetTextColor(r, g, b, a)
-    elseif c.r ~= r or c.g ~= g or c.b ~= b or c.a ~= a then
-        c.r, c.g, c.b, c.a = r, g, b, a
-        mirror:SetTextColor(r, g, b, a)
-    end
+    SyncTextColor(mirror, region, c)
     local jh = region:GetJustifyH()
     if not Readable(jh) or c.jh ~= jh then
         c.jh = Readable(jh) and jh or nil
@@ -1429,8 +603,6 @@ local function CopyForeignText(mirror, region, slot, now)
     end
 end
 
--- The regions of the button being looked at, in one table that is reused. Asking for them used to make a closure and a
--- table for every slot on every refresh.
 local regionList, regionCount = {}, 0
 local foreignRegionsCache = setmetatable({}, { __mode = "k" })
 
@@ -1489,6 +661,10 @@ function Display:MirrorForeignText(slot, source)
         end
     end
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Per-slot & full-bar updates
+-- ---------------------------------------------------------------------------------------------
 
 local flyoutActionCache = {}
 function Display:InvalidateFlyoutCache()
@@ -1584,8 +760,6 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
                         if outOfRange and not keyShown then
                             SetCachedVertexColor(slot.Icon, 1, 0.35, 0.35)
                         elseif slot.keyboardSlot or not source.icon.GetVertexColor then
-                            -- Hidden keyboard buttons stop receiving Blizzard's UpdateUsable events,
-                            -- so clear any stale OOM/unusable vertex color copied from source.icon.
                             SetCachedVertexColor(slot.Icon, 1, 1, 1)
                         end
                     elseif lacking == true then
@@ -1598,7 +772,6 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
         end
         local unit = PortraitUnit(source, icon)
         if unit then
-            -- Never let a portrait failure switch the classic bars off.
             if not pcall(SetPortrait, slot, unit) then ClearPortrait(slot) end
         else
             ClearPortrait(slot)
@@ -1645,16 +818,13 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
             end
         end
     end
-    -- Contextual bars can add a second icon (e.g. a mark over a target portrait).
     if source.IconOverlay and source.IconOverlay:IsShown() then
         if not slot.Overlay then slot.Overlay = Texture(slot.Labels, "ARTWORK"); slot.Overlay:SetAllPoints(slot.Icon) end
         CopyTexture(slot.Overlay, source.IconOverlay)
     elseif slot.Overlay then HideTexture(slot.Overlay) end
-    -- An extra, cosmetic copy: a failure here must not switch the classic bars off.
     pcall(self.MirrorForeignText, self, slot, source)
 end
 
--- Two modifier glyphs (LT + RT) fill the top row, so a third glyph, the button itself, drops to a second row.
 function Display:PlacePrompt(slot)
     local low = slot.Prompt:IsShown() and slot.Modifiers[2]:IsShown() or false
     if slot.promptLow == low then return end
@@ -1665,10 +835,65 @@ function Display:PlacePrompt(slot)
     slot.Prompt:SetPoint("TOPRIGHT", 4 * promptScale, 4 * promptScale - drop)
 end
 
-local updateSelected, updateStandard, updateAnchors, suppressKeep, singleNative = {}, {}, {}, {}, {}
+local PAGE_EXTRA_BAR_KEYS = { "FriendlyTargetingActionBar", "HostileTargetingActionBar", "ShortcutsActionBar" }
+local CLASS_ACTION_KEYS = { "LeftClassAction", "RightClassAction" }
 local SHOULDER_KEYS = { "LeftShoulderIcon", "RightShoulderIcon" }
-local OVERRIDE_BAR_KEYS = { "FriendlyTargetingActionBar", "HostileTargetingActionBar", "ShortcutsActionBar" }
 local COMPACT_SPARE_FIRSTS = { 21, 33 }
+local FLYOUT_ALPHA = 0.35
+
+local pageUnitBars, updateSelected, updateStandard, updateAnchors = {}, {}, {}, {}
+local suppressKeep, singleNative = {}, {}
+
+function Display:IsBarEditing()
+    return GamepadActionBarEditFrame ~= nil and GamepadActionBarEditFrame:IsShown()
+end
+
+function Display:IsEditing()
+    return EditModeManagerFrame ~= nil and EditModeManagerFrame:IsEditModeActive()
+end
+
+local function PageUnitBars(unit)
+    if not unit or not unit.actionBars then return end
+    wipe(pageUnitBars)
+    for _, bar in pairs(unit.actionBars) do pageUnitBars[#pageUnitBars + 1] = bar end
+    for i = 1, #PAGE_EXTRA_BAR_KEYS do
+        local bar = unit[PAGE_EXTRA_BAR_KEYS[i]]
+        if bar then pageUnitBars[#pageUnitBars + 1] = bar end
+    end
+    return pageUnitBars
+end
+
+function Display:GetBars()
+    if self:IsBarEditing() then
+        local bars = PageUnitBars(GamepadActionBarEditFrame.PageUnit)
+        if bars then return GamepadActionBarEditFrame, GamepadActionBarEditFrame.PageUnit, bars, true end
+    end
+    local native = GamepadMainActionBarFrame
+    local unit = native and native.PageUnit
+    local bars = PageUnitBars(unit)
+    if bars then return native, unit, bars, false end
+end
+
+function Display:IsFlyoutOpen(bars, unit)
+    for i = 1, #bars do
+        local buttons = bars[i].actionButtons
+        if buttons then
+            for j = 1, #buttons do
+                local source = buttons[j]
+                if source.IsPopupOpen and source:IsPopupOpen() then return true end
+            end
+        end
+    end
+    for i = 1, #CLASS_ACTION_KEYS do
+        local source = unit[CLASS_ACTION_KEYS[i]]
+        if source and source.IsPopupOpen and source:IsPopupOpen() then return true end
+    end
+    return false
+end
+
+function Display:NeedsNativeView(bars, unit, editing)
+    return editing and self:IsFlyoutOpen(bars, unit) or false
+end
 
 function Display:Update(unit)
     if self.slotBySource then wipe(self.slotBySource) else self.slotBySource = {} end
@@ -1702,15 +927,11 @@ function Display:Update(unit)
             for i = 1, 4 do if parent == updateAnchors[i] then selected[i] = bar end end
         end
     end
-    for i = 1, #OVERRIDE_BAR_KEYS do
-        local bar = unit[OVERRIDE_BAR_KEYS[i]]
+    for i = 1, #PAGE_EXTRA_BAR_KEYS do
+        local bar = unit[PAGE_EXTRA_BAR_KEYS[i]]
         if bar and bar:IsShown() then selected[1] = bar end
     end
     local activeBar = unit:GetActiveBar()
-    -- Setting "padKeyboard": on page 1 a slot of the four standard bars shows the keyboard bar's button at its place
-    -- (Input.lua presses the same button); the game's own four (interact, target menu, back, jump) stay, and pages 2-3
-    -- switch to the controller's own pages as usual.
-    -- Not in the action editor: it writes the game's own gamepad storage, which the keyboard bars do not show.
     local standard = wipe(updateStandard)
     if Addon.db.padKeyboard == true and not self.barEditing and page == 1 then
         if base.topBar then standard[base.topBar] = true end
@@ -1779,7 +1000,6 @@ function Display:Update(unit)
             end
         end
     else
-        -- Split the combined layer across the extended trigger sections.
         PaintGroup(4, 21, Addon.Layout.RowStart(false), 4)
         PaintGroup(4, 33, Addon.Layout.RowStart(true), 4)
     end
@@ -1795,8 +1015,6 @@ function Display:Update(unit)
         self:UpdateSlot(slot, usable, nil, false)
         slot.keyboardSlot = not usable and not compact
         if not usable then
-            -- Compact class slots float above the row, so an empty one is hidden.
-            -- In the 12-slot row it mirrors the keyboard bar's button at that position.
             if compact then slot:Hide() else self:ShowKeyboardSlot(slot) end
         else
             local prompt = i == 1 and unit.LeftInputPrompt or unit.RightInputPrompt
@@ -1811,8 +1029,10 @@ function Display:Update(unit)
     end
 end
 
--- Fade native frames instead of hiding them: their own code keeps running and
--- no protected visibility is changed from addon code.
+-- ---------------------------------------------------------------------------------------------
+-- Native bar suppression, strata layering, template reveal & Refresh entry point
+-- ---------------------------------------------------------------------------------------------
+
 function Display:SuppressNative(frames)
     if not self.suppressed then Addon:Trace("Display:SuppressNative") end
     self.suppressed = self.suppressed or {}
@@ -1844,34 +1064,18 @@ local function SetStrata(frame, strata)
     for _, child in ipairs({ frame:GetChildren() }) do SetStrata(child, strata) end
 end
 
--- The editor dims the screen with a HIGH-strata background. Draw above it while
--- the editor is open, and return to the ordinary layer afterwards.
-local STRATA = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
-
-local function StrataAbove(strata)
-    for i, name in ipairs(STRATA) do
-        if name == strata then return STRATA[math.min(i + 1, #STRATA)] end
-    end
-    return "FULLSCREEN_DIALOG"
-end
-
--- The editor dims the screen with a background in its own strata, and it raises itself above
--- every sibling in that strata, so no frame level beats it. Draw one strata higher instead:
--- the bars sit away from the editor's dialogs, so nothing of theirs is covered.
 function Display:SetLayer(editing)
     local root = self.root
     if not root then return end
     local strata = "LOW"
     if editing and GamepadActionBarEditFrame then
-        strata = StrataAbove(GamepadActionBarEditFrame:GetFrameStrata())
+        strata = Util.StrataAbove(GamepadActionBarEditFrame:GetFrameStrata())
     end
     if self.layerStrata == strata then return end
     self.layerStrata = strata
     SetStrata(root, strata)
 end
 
--- Edit Mode bars override Show/Hide in Lua and record isShownExternal;
--- the C methods measure them without touching that saved visibility state.
 local function Reveal(store, region)
     if not region or (region.IsShownBase or region.IsShown)(region) then return end
     store[region] = region:GetAlpha()
@@ -1891,7 +1095,6 @@ function Display:RevealTemplates()
         local caps = MainActionBar.EndCaps
         Reveal(store, MainActionBar.BorderArt)
         Reveal(store, caps)
-        -- Showing the bar re-hides the caps while the gamepad UI is active.
         Reveal(store, caps)
         Reveal(store, caps and caps.LeftEndCap)
         Reveal(store, caps and caps.LeftEndCap and caps.LeftEndCap.Texture)
@@ -1917,16 +1120,13 @@ function Display:Refresh(wanted)
         self:RestoreNative()
         return false
     end
-    -- Initial setup and secure input geometry wait for combat to end.
     if InCombatLockdown() and not self.native and not self.mouseState then
         self.reason = "combat"
         return false
     end
-    local needsGeometry = not self.root or Addon.Layout.dirty
-        or self.layoutRevision ~= Addon.Layout.revision
+    local needsGeometry = not self.root or Addon.Layout.dirty or self.layoutRevision ~= Addon.Layout.revision
     if needsGeometry then
         self:RevealTemplates()
-        -- The layout measures stock panels at their own sizes.
         self:ResetStockScales()
     end
     local prepared = Addon.Layout:Prepare()
@@ -1937,8 +1137,6 @@ function Display:Refresh(wanted)
     if not geometryOK then self.reason = "geometry"; self:RestoreNative(); return false end
     self.reason = editing and "shown (action editor)" or "shown"
     self.barEditing = editing
-    -- The editor fills the game's controller storage; with "padKeyboard" the bars show the keyboard bars, so what the
-    -- editor changed is put on the keyboard bars when it closes (SyncEditor). Said once per visit.
     if editing and Addon.db.padKeyboard == true then
         if not self.editorNoted then
             self.editorNoted = true
@@ -1954,12 +1152,8 @@ function Display:Refresh(wanted)
     end
     self:Update(unit)
     self:AvoidDefaultStatusOverlap()
-    -- Like the game's own bars, everything but the radial fades while one is open.
     self.root:SetAlpha(self:IsFlyoutOpen(bars, unit) and FLYOUT_ALPHA or 1)
-    -- The visual HUD must not depend on the optional secure click layer.
     if editing then
-        -- The editor's crossbar and the main HUD are both replaced by the classic bars.
-        -- Its page tracker (page number and the button hint for changing pages) stays.
         local faded = { GamepadMainActionBarFrame }
         for _, key in ipairs({ "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor",
             "BottomCenteredAnchor", "LeftIcon", "RightIcon", "CenteredIcons" }) do
@@ -1974,8 +1168,6 @@ function Display:Refresh(wanted)
     self.root:Show()
     if Addon.Input.disabled then Addon.Input:RestoreAfterError(); return true end
     if editing or self:IsEditing() then
-        -- Slots only mirror the editor; its own input groups own every button. In Edit Mode the pad drives the editor,
-        -- so the classic click layer is off there too.
         pcall(Addon.Input.Refresh, Addon.Input, false)
         return true
     end

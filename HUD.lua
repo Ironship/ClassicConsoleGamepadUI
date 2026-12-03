@@ -3,6 +3,7 @@ local HUD = { originals = {}, moves = {} }
 Addon.HUD = HUD
 
 local Snapshot, Apply = Addon.Layout.Snapshot, Addon.Layout.Apply
+local Bounds = Addon.Util.Bounds
 
 function HUD:GetFrames()
     return { PlayerFrame, TargetFrame, FocusFrame }
@@ -83,15 +84,6 @@ end
 function HUD:ResetFrames()
     Addon.db.gamepadHUD, self.moves, self.reverted = {}, {}, nil
     self.applied = false
-end
-
--- The rectangle a frame takes up, in UIParent points: left, bottom, right, top (nil while it has no size on screen).
-local function Bounds(frame)
-    if not frame or type(frame.GetRect) ~= "function" or type(frame.GetEffectiveScale) ~= "function" then return end
-    local x, y, width, height = frame:GetRect()
-    if not x or not y or not width or not height or width <= 0 or height <= 0 then return end
-    local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    return x * scale, y * scale, (x + width) * scale, (y + height) * scale
 end
 
 local function Overlaps(a, b)

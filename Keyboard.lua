@@ -15,13 +15,16 @@ local Languages = Addon.Languages
 local L = Addon.L
 local Fonts = Addon.Fonts
 local Hangul = Addon.Hangul
+local Util = Addon.Util
 
 local KEY, GAP, PAD = 40, 3, 10
+local WHITE = Util.WHITE
 
 -- Saved with every blocked-action report, so the report shows what the keyboard did just before.
 local function Trace(message)
     if Addon.Trace then Addon:Trace(message) end
 end
+Keyboard._trace = Trace
 
 -- The word list is a convenience: whatever goes wrong inside it must never stop typing or sending. A failure is reported
 -- once (in the chat and in the saved diagnostics) and the key press goes on without suggestions.
@@ -211,8 +214,6 @@ local function Legend(mode)
         { "Start", L.done } }
 end
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
-local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 -- How opaque the frame, the faces of the keys and the strip above them are at "Keyboard transparency" 0, and the most the
 -- setting can take away (so the keyboard never vanishes).
 local FRAME_ALPHA, KEY_ALPHA, STRIP_ALPHA, PLAIN_ALPHA, MAX_TRANSPARENCY = 0.95, 0.95, 0.9, 0.8, 0.9
@@ -221,17 +222,8 @@ local FACE = {
 }
 
 local function Circle(frame, size, r, g, b)
-    local texture = frame:CreateTexture(nil, "ARTWORK")
-    texture:SetSize(size, size)
+    local texture = Util.Circle(frame, size, r, g, b, 1, "ARTWORK")
     texture:SetPoint("CENTER")
-    texture:SetTexture(WHITE)
-    texture:SetVertexColor(r, g, b)
-    if frame.CreateMaskTexture and texture.AddMaskTexture then
-        local mask = frame:CreateMaskTexture()
-        mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        mask:SetAllPoints(texture)
-        texture:AddMaskTexture(mask)
-    end
     return texture
 end
 
@@ -280,40 +272,7 @@ local function Icon(parent, name)
     return icon, width
 end
 
--- Controller: while the keyboard is open in Gamepad Mode a secure header binds these buttons, the way the
--- item deletion helper does (see ItemDelete.lua), and tells this file which one was pressed. It removes its
--- bindings in combat, when addons may not change them; the bindings come back once combat ends.
-local SEND_KEY = GAMEPAD_FACE_LEFT or "PAD3"
-local PAD_TOKENS = {
-    [GAMEPAD_DPAD_TOP or "PADDUP"] = "up", [GAMEPAD_DPAD_BOTTOM or "PADDDOWN"] = "down",
-    [GAMEPAD_DPAD_LEFT or "PADDLEFT"] = "left", [GAMEPAD_DPAD_RIGHT or "PADDRIGHT"] = "right",
-    [GAMEPAD_FACE_BOTTOM or "PAD1"] = "a", [GAMEPAD_FACE_RIGHT or "PAD2"] = "b",
-    [GAMEPAD_FACE_LEFT or "PAD3"] = "x", [GAMEPAD_FACE_TOP or "PAD4"] = "y",
-    [GAMEPAD_MENU_RIGHT or "PADFORWARD"] = "start", [GAMEPAD_MENU_LEFT or "PADBACK"] = "select",
-    [GAMEPAD_SHOULDER_LEFT or "PADLSHOULDER"] = "previous", [GAMEPAD_SHOULDER_RIGHT or "PADRSHOULDER"] = "next",
-    [GAMEPAD_TRIGGER_LEFT or "PADLTRIGGER"] = "shift", [GAMEPAD_TRIGGER_RIGHT or "PADRTRIGGER"] = "delete",
-}
-
--- "sendbutton": while the chat line can be sent, X is bound straight to the game's own send button
--- (see Keyboard:SyncSend); otherwise it is the keyboard's.
-local PAD_BIND = [[
-    self:ClearBindings()
-    for i = 1, self:GetAttribute("keycount") do
-        self:SetBindingClick(true, self:GetAttribute("key" .. i), self:GetAttribute("button"), self:GetAttribute("token" .. i))
-    end
-    local send = self:GetAttribute("sendbutton")
-    if send then
-        self:SetBindingClick(true, self:GetAttribute("sendkey"), send, "LeftButton")
-    end
-]]
-
-local PAD_CLICK = [[
-    self:SetAttribute("type", nil)
-    if not down or control:GetAttribute("state-combat") == "1" then return false end
-    control:SetAttribute("padtoken", button)
-    control:SetAttribute("padcount", (control:GetAttribute("padcount") or 0) + 1)
-    return false
-]]
+-- Gamepad binding override layer lives in KeyboardPad.lua.
 
 local function ChatFunction(name, legacy)
     local namespace = _G.ChatFrameUtil
@@ -416,6 +375,8 @@ local function EditBox()
     end
     return box
 end
+Keyboard._findEditBox = FindEditBox
+Keyboard._editBox = EditBox
 
 -- A line on the keyboard itself that tells whether there is a chat line to type into. A keyboard that opened with
 -- the chat line, or that has seen a chat line since it was shown, goes away when that line closes (sent, or closed
@@ -571,9 +532,9 @@ end
 -- secret value, gives the whole line as "before", the way the end of the line was always taken.
 local function TextAtCursor(box)
     local line = box:GetText()
-    if (issecretvalue and issecretvalue(line)) or type(line) ~= "string" then return "", "" end
+    if not Util.IsReadableString(line) then return "", "" end
     local cursor = box.GetUTF8CursorPosition and box:GetUTF8CursorPosition()
-    if (issecretvalue and issecretvalue(cursor)) or type(cursor) ~= "number" then return line, "" end
+    if not Util.IsReadableNumber(cursor) then return line, "" end
     local count, offset = 0, 0
     for character in line:gmatch(Languages.CHARACTER) do
         if count == cursor then break end
@@ -1250,312 +1211,6 @@ function Keyboard:Hide()
     if self.pad and not InCombatLockdown() then
         self.pad:SetAttribute("sendbutton", nil)
         if self.pad:IsShown() then self.pad:Hide() end
-    end
-end
-
-function Keyboard:CreatePad()
-    local pad = CreateFrame("Frame", "ClassicConsoleGamepadUIKeyboardPad", UIParent,
-        "SecureHandlerShowHideTemplate,SecureHandlerStateTemplate")
-    pad:Hide()
-    pad:SetAttribute("_onshow", PAD_BIND)
-    pad:SetAttribute("_onhide", "self:ClearBindings()")
-    pad:SetAttribute("_onstate-combat", [[if newstate == "1" then self:Hide() end]])
-    RegisterStateDriver(pad, "combat", "[combat]1;0")
-    local button = CreateFrame("Button", "ClassicConsoleGamepadUIKeyboardPadButton", pad, "SecureActionButtonTemplate")
-    button:SetSize(1, 1)
-    button:SetPoint("CENTER")
-    button:EnableMouse(false)
-    button:RegisterForClicks("AnyDown", "AnyUp")
-    button:SetAttribute("useOnKeyDown", true)
-    SecureHandlerWrapScript(button, "OnClick", pad, PAD_CLICK)
-    local count = 0
-    for key, token in pairs(PAD_TOKENS) do
-        for _, prefix in ipairs({ "", "SHIFT-", "CTRL-", "CTRL-SHIFT-" }) do
-            count = count + 1
-            pad:SetAttribute("key" .. count, prefix .. key)
-            -- With a modifier held the press is swallowed, so it cannot reach the chat's own buttons.
-            pad:SetAttribute("token" .. count, prefix == "" and token or "none")
-        end
-    end
-    pad:SetAttribute("keycount", count)
-    pad:SetAttribute("sendkey", SEND_KEY)
-    pad:SetAttribute("button", button:GetName())
-    pad:HookScript("OnAttributeChanged", function(_, name)
-        if name == "padcount" then self:PadPress(pad:GetAttribute("padtoken")) end
-    end)
-    self.pad = pad
-end
-
--- Pad control follows the keyboard: on while it is shown in Gamepad Mode and out of combat.
-function Keyboard:SyncPad()
-    local wanted = self.frame and self.frame:IsShown() and Addon:IsGamepadMode() or false
-    if wanted ~= (self.showSel or false) then
-        self.showSel = wanted
-        if self.sel then self:Paint(self.sel) end
-    end
-    if InCombatLockdown() then return end
-    if wanted and not self.pad then self:CreatePad() end
-    if not self.pad then return end
-    if wanted and not self.pad:IsShown() then
-        Trace("Keyboard pad on")
-        self.pad:Show()
-        self:QueueSendSync()
-    elseif not wanted and self.pad:IsShown() then Trace("Keyboard pad off"); self.pad:Hide()
-    elseif wanted then
-        self:SyncSend()
-        if self:BindingsLost() then self:Reclaim() end
-    end
-end
-
-local function Expected(self, key)
-    local send = key == SEND_KEY and self.pad:GetAttribute("sendbutton")
-    if send then return "CLICK " .. send .. ":LeftButton" end
-    return "CLICK " .. self.pad:GetAttribute("button") .. ":" .. PAD_TOKENS[key]
-end
-
--- True when one of the pad buttons this keyboard binds is bound to something else now.
-function Keyboard:BindingsLost()
-    if not (GetBindingAction and self.pad) then return false end
-    for key in pairs(PAD_TOKENS) do
-        if not (self.unreadable and self.unreadable[key]) then
-            local actual = GetBindingAction(key, true)
-            if actual ~= Expected(self, key) then
-                Trace("Keyboard: " .. key .. " was " .. tostring(actual))
-                return true
-            end
-        end
-    end
-    return false
-end
-
--- Bind this keyboard's buttons again. The chat's footer binds its own keys (A send, X channels, Y tab settings,
--- B back) with the same priority and the newest binding wins, so the footer takes the buttons over whenever it
--- rebinds. At most one rebind every tenth of a second, so a binding stack that keeps changing cannot make a loop.
-local REBIND_GAP = 0.1
-function Keyboard:Rebind()
-    if not (self.pad and self.pad:IsShown()) or InCombatLockdown() or not SecureHandlerExecute then return end
-    local now = GetTime()
-    if self.rebound and now - self.rebound < REBIND_GAP then return false end
-    if not self:BindingsLost() then return true end
-    self.rebound = now
-    self.reclaims = (self.reclaims or 0) + 1
-    Trace("Keyboard: binding again")
-    SecureHandlerExecute(self.pad, PAD_BIND)
-    -- A button that still does not read back as ours right after binding cannot be checked on this controller:
-    -- leave it out of the check instead of binding again and again.
-    for key in pairs(PAD_TOKENS) do
-        if GetBindingAction(key, true) ~= Expected(self, key) then
-            self.unreadable = self.unreadable or {}
-            self.unreadable[key] = true
-            Trace("Keyboard: " .. key .. " does not read back")
-        end
-    end
-    return true
-end
-
--- Called when the game's binding stack changed (and by the 0.25 s poll as a safety net).
-function Keyboard:Reclaim()
-    if self.rebindQueued or not (self.pad and self.pad:IsShown()) then return end
-    if self.rebound and GetTime() - self.rebound < REBIND_GAP then
-        self.rebindQueued = true
-        C_Timer.After(REBIND_GAP, function() self.rebindQueued = nil; self:Rebind() end)
-        return
-    end
-    -- The stack changes several times in a row (a group is removed, then added): rebind once, after the last.
-    self.rebindQueued = true
-    C_Timer.After(0, function() self.rebindQueued = nil; self:Rebind() end)
-end
-
--- The game's button for PAD1 (A). While the chat footer is up its OnClick is the chat's own "A: send"
--- (GamepadSharedUtility.InputFunctionBinding: SetOverrideBindingClick(UIParent, true, "PAD1", this button)).
-local NATIVE_SEND = "InputFunctionBindingButton_" .. (GAMEPAD_FACE_BOTTOM or "PAD1")
-
--- X sends the line the game's way: while the chat line has the focus, its footer is up and no word waits in the
--- keyboard's buffer, X is bound straight to that button, so the send runs in the game's own code. Calling the
--- chat's SendMessage from here would run it (closing the line, the footer's binding sets, secure slash commands)
--- with this addon's taint, and securecallfunction does not remove that.
--- Returns true, or false and the first condition that is not met (for /cgp keyboard debug and the saved diagnostics).
-function Keyboard:WantsNativeSend()
-    if InCombatLockdown() then return false, "in combat" end
-    if not (self.frame and self.frame:IsShown()) then return false, "the keyboard is not shown" end
-    if not Addon:IsGamepadMode() then return false, "not in Gamepad Mode" end
-    if self:Pending() ~= "" then return false, "a word waits in the keyboard's buffer" end
-    if not _G[NATIVE_SEND] then return false, NATIVE_SEND .. " does not exist" end
-    local box = FindEditBox()
-    if not box then return false, "no chat line is open" end
-    if not (box.HasFocus and box:HasFocus()) then return false, "the chat line has no focus" end
-    -- The footer is a mixin table whose metatable throws on a field it does not have: read it raw.
-    local chatFrame = type(box) == "table" and rawget(box, "chatFrame") or nil
-    local footer = type(chatFrame) == "table" and rawget(chatFrame, "footer") or nil
-    if type(footer) ~= "table" then return false, "the chat frame has no footer" end
-    if rawget(footer, "isShown") ~= true then return false, "the chat footer is not shown" end
-    return true
-end
-
--- The answer of WantsNativeSend as a text: "yes", or why not.
-function Keyboard:SendReason()
-    local ok, want, why = pcall(self.WantsNativeSend, self)
-    if not ok then return "error: " .. tostring(want) end
-    return want and "yes" or why
-end
-
-function Keyboard:SyncSend()
-    local pad = self.pad
-    if not pad or InCombatLockdown() or not SecureHandlerExecute then return end
-    local reason = self:SendReason()
-    local desired = reason == "yes" and NATIVE_SEND or nil
-    if Addon.diagnostics then Addon.diagnostics.keyboardSend = reason end
-    if pad:GetAttribute("sendbutton") == desired then return end
-    pad:SetAttribute("sendbutton", desired)
-    Trace("Keyboard: X is " .. (desired and "the game's send button" or ("the keyboard's: " .. reason)))
-    if pad:IsShown() then SecureHandlerExecute(pad, PAD_BIND) end
-end
-
--- X reached the keyboard, so it was not the game's send button: keep why, and what the pad buttons were bound to, in the
--- saved diagnostics (flushed to disk right away), so a send that does nothing can be explained afterwards.
-function Keyboard:ReportSend()
-    local diag = Addon.diagnostics
-    if type(diag) ~= "table" then return end
-    local bound = {}
-    if GetBindingAction then
-        for key in pairs(PAD_TOKENS) do bound[#bound + 1] = key .. "=" .. tostring(GetBindingAction(key, true)) end
-        table.sort(bound)
-    end
-    diag.xPress = { time = date("%Y-%m-%d %H:%M:%S"), why = self:SendReason(),
-        attribute = self.pad and self.pad:GetAttribute("sendbutton"), reclaims = self.reclaims or 0,
-        bindings = table.concat(bound, "; ") }
-    if C_AddOns and C_AddOns.SaveAddOns then pcall(C_AddOns.SaveAddOns) end
-end
-
--- The state of X can change with every key (the buffer fills and empties): look at it once, on the next frame.
-function Keyboard:QueueSendSync()
-    if self.sendQueued or not self.pad then return end
-    self.sendQueued = true
-    C_Timer.After(0, function()
-        self.sendQueued = nil
-        self:SyncSend()
-    end)
-end
-
--- The game's input binding stack: every footer, menu and dialog that takes the pad adds or removes a set there.
--- A post-hook runs after the game's own code and does not taint it.
-function Keyboard:WatchBindings()
-    local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
-    if not manager or self.watching then return end
-    self.watching = true
-    for _, method in ipairs({ "AddBindingSet", "RemoveSet", "ClearBindings" }) do
-        if type(manager[method]) == "function" then
-            hooksecurefunc(manager, method, function() self:Reclaim() end)
-        end
-    end
-end
-
--- /cgp keyboard debug: what the pad buttons are bound to while the keyboard is up.
-function Keyboard:Debug()
-    Addon:Print(string.format("keyboard: shown=%s pad=%s gamepad=%s chat=%s reclaims=%s send=%s (X is the game's send button: %s)",
-        tostring(self.frame and self.frame:IsShown()), tostring(self.pad and self.pad:IsShown()),
-        tostring(Addon:IsGamepadMode()), tostring(FindEditBox() and FindEditBox():GetName()),
-        tostring(self.reclaims or 0), tostring(self.pad and self.pad:GetAttribute("sendbutton")), self:SendReason()))
-    if not (GetBindingAction and self.pad) then return end
-    for key, token in pairs(PAD_TOKENS) do
-        Addon:Print(string.format("  %s (%s): %s", key, token, tostring(GetBindingAction(key, true))))
-    end
-end
-
-function Keyboard:Select(key)
-    if not key then return end
-    local old = self.sel
-    self.sel = key
-    if old then self:Paint(old) end
-    self:Paint(key)
-end
-
--- Move to the neighbouring key; up and down land on the key nearest in horizontal position.
-function Keyboard:Move(direction)
-    local sel = self.sel
-    if not sel then return end
-    self.tap = nil
-    if direction == "left" or direction == "right" then
-        local rowKeys, index = {}, 1
-        for _, key in ipairs(self.keys) do
-            if key.row == sel.row then
-                rowKeys[#rowKeys + 1] = key
-                if key == sel then index = #rowKeys end
-            end
-        end
-        index = index + (direction == "left" and -1 or 1)
-        if index < 1 then index = #rowKeys elseif index > #rowKeys then index = 1 end
-        self:Select(rowKeys[index])
-        return
-    end
-    local rows = 0
-    for _, key in ipairs(self.keys) do rows = math.max(rows, key.row) end
-    local row = sel.row + (direction == "up" and -1 or 1)
-    if row < 1 then row = rows elseif row > rows then row = 1 end
-    local best, distance
-    for _, key in ipairs(self.keys) do
-        if key.row == row then
-            local d = math.abs(key.cx - sel.cx)
-            if not distance or d < distance then best, distance = key, d end
-        end
-    end
-    self:Select(best)
-end
-
-function Keyboard:ZeroKey()
-    for _, key in ipairs(self.keys) do
-        if key.digit == "0" then return key end
-    end
-end
-
-function Keyboard:PadPress(token)
-    if not (self.frame and self.frame:IsShown()) then return end
-    if token == "up" or token == "down" or token == "left" or token == "right" then
-        self:Move(token)
-    elseif token == "a" then
-        if self.sel then self:Press(self.sel) end
-    elseif token == "b" or token == "select" then
-        self:Hide()
-    elseif token == "x" then
-        -- Send. While the chat line can be sent X is the game's own send button and this press never arrives. It does
-        -- arrive when a word is waiting (it goes into the line, X sends the next time) or on non-chat edit boxes.
-        if self:Pending() ~= "" then
-            self:Flush(false)
-        else
-            local box = EditBox()
-            if box then
-                local isChat = type(box) == "table" and rawget(box, "chatFrame") ~= nil
-                if isChat then
-                    self:ReportSend()
-                    self:SyncSend()
-                else
-                    local okML, multi = pcall(function() return box.IsMultiLine and box:IsMultiLine() end)
-                    if okML and multi then
-                        box:Insert("\n")
-                        self:UpdateHints()
-                    else
-                        self:Hide()
-                    end
-                end
-            end
-        end
-    elseif token == "delete" then
-        self:Press(self.special.back)
-    elseif token == "y" then
-        -- Accept the word and add a space. The full keyboard has a space key.
-        if self.mode ~= "abc" then
-            self:Flush(true)
-        elseif self.special.space then
-            self:Press(self.special.space)
-        end
-    elseif token == "shift" then
-        self:Press(self.special.shift)
-    elseif token == "start" then
-        self:Press(self.special.enter)
-    elseif token == "previous" then
-        self:Cycle(-1)
-    elseif token == "next" then
-        if self.mode == "t9" then self.tap = nil else self:Cycle(1) end
     end
 end
 

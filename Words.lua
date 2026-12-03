@@ -57,9 +57,7 @@ function Words.Normalize(word)
     return word, table.concat(digits)
 end
 
-local function Readable(value)
-    return type(value) == "string" and not (issecretvalue and issecretvalue(value))
-end
+local Readable = Addon.Util.IsReadableString
 
 -- Nothing is learned while the keyboard is turned off.
 local function Active()
@@ -318,7 +316,7 @@ end
 
 -- A chat line the player said themselves also comes back as an event; those words are in their own list already.
 local function SaidByPlayer(guid)
-    return type(guid) == "string" and not (issecretvalue and issecretvalue(guid)) and guid == UnitGUID("player")
+    return Readable(guid) and guid == UnitGUID("player")
 end
 
 function Words:Observe()

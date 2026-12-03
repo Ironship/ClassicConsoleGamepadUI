@@ -12,7 +12,8 @@ local Mover = { list = {} }
 Addon.Mover = Mover
 
 local Fonts = Addon.Fonts
-local WHITE = "Interface\\Buttons\\WHITE8X8"
+local Util = Addon.Util
+local WHITE = Util.WHITE
 local HIGHLIGHT = { 0.25, 0.65, 1 }
 local SELECTED = { 1, 0.82, 0 }
 -- Room around what a box covers, like the game's selection boxes.
@@ -23,13 +24,7 @@ local function Text(key)
     return Addon.L[key]
 end
 
-local function Round(value)
-    return math.floor(value + 0.5)
-end
-
-local function Clamp(value, low, high)
-    return math.max(low, math.min(high, value))
-end
+local Round, Clamp = Util.Round, Util.Clamp
 
 -- The cursor in UIParent points.
 local function Cursor()
@@ -146,13 +141,8 @@ function Box:CreatePanel()
     panel.hint:SetWidth(250)
     panel.checks = {}
     for index, key in ipairs(checks) do
-        local check = CreateFrame("CheckButton", nil, panel)
-        check:SetSize(24, 24)
+        local check = Util.CreateCheckBox(panel, 24)
         check:SetPoint("TOPLEFT", panel, "TOPLEFT", 16 + (index - 1) % 2 * 125, -100 - math.floor((index - 1) / 2) * 30)
-        check:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-        check:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-        check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-        check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
         check.label = Fonts:String(check, "OVERLAY", "HighlightSmall")
         check.label:SetPoint("LEFT", check, "RIGHT", 2, 0)
         check.label:SetWidth(95)
@@ -169,39 +159,23 @@ function Box:CreatePanel()
     -- Sliders for settings with a range (Options.controls), shown as percents like the settings window's.
     panel.sliders = {}
     for _, key in ipairs(sliders) do
-        local info
-        for _, control in ipairs(Addon.Options.controls) do
-            if control.key == key then info = control end
-        end
+        local info = Addon.Options.byKey[key]
         local label = Fonts:String(panel, "OVERLAY", "HighlightSmall")
         label:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, y - 2)
-        local bar = CreateFrame("Slider", nil, panel)
-        bar:SetOrientation("HORIZONTAL")
-        bar:SetSize(190, 16)
-        bar:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, y - 18)
-        bar:SetMinMaxValues(info.min, info.max)
-        bar:SetValueStep(info.step)
-        if bar.SetObeyStepOnDrag then bar:SetObeyStepOnDrag(true) end
-        bar:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-        local track = bar:CreateTexture(nil, "BACKGROUND")
-        track:SetTexture(WHITE)
-        track:SetVertexColor(0.1, 0.1, 0.1, 1)
-        track:SetPoint("LEFT")
-        track:SetPoint("RIGHT")
-        track:SetHeight(6)
         local value = Fonts:String(panel, "OVERLAY", "HighlightSmall")
-        value:SetPoint("LEFT", bar, "RIGHT", 10, 0)
-        local entry = { key = key, label = label, bar = bar }
+        local entry = { key = key, label = label }
         function entry.Show(v)
             value:SetText(math.floor(v * 100 + 0.5) .. "%")
         end
-        bar:SetScript("OnValueChanged", function(_, v)
-            v = tonumber(string.format("%.4f", math.floor(v / info.step + 0.5) * info.step))
+        local bar = Util.CreateSlider(panel, 190, info, function(_, v, syncing)
             entry.Show(v)
-            if entry.syncing or Addon.db[key] == v then return end
+            if syncing or Addon.db[key] == v then return end
             Addon.db[key] = v
             Addon.Options:Changed(key)
         end)
+        bar:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, y - 18)
+        value:SetPoint("LEFT", bar, "RIGHT", 10, 0)
+        entry.bar = bar
         panel.sliders[#panel.sliders + 1] = entry
         y = y - 44
     end
@@ -239,10 +213,10 @@ function Box:UpdatePanel()
     end
     for _, entry in ipairs(panel.sliders) do
         entry.label:SetText(Text(entry.key))
-        entry.syncing = true
+        entry.bar.syncing = true
         entry.bar:SetValue(Addon.db[entry.key])
         entry.Show(Addon.db[entry.key])
-        entry.syncing = false
+        entry.bar.syncing = false
     end
     -- Above the box while there is room, else below it.
     panel:ClearAllPoints()

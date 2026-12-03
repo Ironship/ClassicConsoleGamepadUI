@@ -7,6 +7,7 @@ local _, Addon = ...
 -- saved like any key binding; the bars draw the glyph of the key a slot really has (Display.lua).
 local Buttons = { keyCache = {} }
 Addon.ButtonBindings = Buttons
+local Util = Addon.Util
 
 local COMMAND = "GAMEPADACTIONBUTTON"
 local COUNT = 8
@@ -20,10 +21,7 @@ local function Command(slot)
 end
 
 local function Context(slot)
-    if C_KeyBindings and C_KeyBindings.GetBindingContextForAction then
-        local ok, context = pcall(C_KeyBindings.GetBindingContextForAction, Command(slot))
-        if ok then return context end
-    end
+    return Util.BindingContext(Command(slot))
 end
 
 function Buttons:Invalidate()
@@ -55,9 +53,7 @@ function Buttons:IsCustom()
     return false
 end
 
-local function Save()
-    if SaveBindings and GetCurrentBindingSet then SaveBindings(GetCurrentBindingSet()) end
-end
+local Save = Util.SaveBindings
 
 -- The slot that has the key, or nil.
 function Buttons:Holder(key)

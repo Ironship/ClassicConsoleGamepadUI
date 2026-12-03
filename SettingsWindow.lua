@@ -11,8 +11,9 @@ local _, Addon = ...
 local Window = {}
 Addon.SettingsWindow = Window
 local Fonts = Addon.Fonts
+local Util = Addon.Util
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
+local WHITE = Util.WHITE
 local WIDTH, BODY_HEIGHT = 660, 302
 local HEADER, TAB_HEIGHT, MARGIN, SCROLL_WIDTH = 40, 26, 10, 16
 local SWITCH_HEIGHT, HELP_HEIGHT, FOOT_HEIGHT = 54, 90, 34 -- the help line holds four lines: the longest descriptions run to that
@@ -27,9 +28,7 @@ local function Text(key)
 end
 
 local function Control(key)
-    for _, info in ipairs(Addon.Options.controls) do
-        if info.key == key then return info end
-    end
+    return Addon.Options.byKey[key]
 end
 
 -- Rows that only mean something while another setting is in a state (the ones with a "parent" in Options.lua are dimmed
@@ -198,7 +197,8 @@ local function Tabs()
             { "button", "keymapOpen", "btnOpen", "keymapOpenTip", function() Addon.KeyMap:Open() end },
             { "header", "secWheels", "secWheelsNote" },
             { "control", "wheels" }, { "control", "wheelScale" }, { "control", "wheelSlotScale" },
-            { "control", "wheelX" }, { "control", "wheelY" }, { "control", "wheelAlpha" },
+            { "control", "wheelX" }, { "control", "wheelY" },
+            { "control", "wheelAlpha" }, { "control", "wheelBackdropAlpha" },
             { "control", "wheelWedges" }, { "control", "wheelToggle" },
             { "control", "wheelNames" }, { "control", "wheelHints" }, { "control", "wheelNumbers" }, { "control", "wheelKeep" }, { "control", "wheelsDock" }, { "control", "wheelsDockAlways" }, { "control", "wheelsDockFocus" },
             { "control", "wheelCombos" },
@@ -374,13 +374,8 @@ local function Check(page, y, info)
     local label = RowLabel(row, Text(key), indent)
     local height = math.max(30, math.ceil(tonumber(label:GetStringHeight()) or 14) + 12)
     row:SetHeight(height)
-    local box = CreateFrame("CheckButton", nil, row)
-    box:SetSize(24, 24)
+    local box = Util.CreateCheckBox(row, 24)
     box:SetPoint("LEFT", row, "LEFT", CONTROL_X - indent, 0)
-    box:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-    box:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-    box:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-    box:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
     -- The label is part of the check box for the mouse.
     box:SetHitRectInsets(-(CONTROL_X - indent), 0, 0, 0)
     local tip = Text(info.tip or (key .. "Tip"))
@@ -401,31 +396,17 @@ local function Slider(page, y, info)
     local label = RowLabel(row, Text(key), indent)
     local height = math.max(30, math.ceil(tonumber(label:GetStringHeight()) or 14) + 12)
     row:SetHeight(height)
-    local bar = CreateFrame("Slider", nil, row)
-    bar:SetOrientation("HORIZONTAL")
-    bar:SetSize(CONTROL_WIDTH - 54, 16)
-    bar:SetPoint("LEFT", row, "LEFT", CONTROL_X - indent + 2, 0)
-    bar:SetMinMaxValues(info.min, info.max)
-    bar:SetValueStep(info.step)
-    if bar.SetObeyStepOnDrag then bar:SetObeyStepOnDrag(true) end
-    bar:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-    local track = bar:CreateTexture(nil, "BACKGROUND")
-    track:SetTexture(WHITE)
-    track:SetVertexColor(0.1, 0.1, 0.1, 1)
-    track:SetPoint("LEFT")
-    track:SetPoint("RIGHT")
-    track:SetHeight(6)
     local value = Fonts:String(row, "OVERLAY", "HighlightSmall")
-    value:SetPoint("LEFT", bar, "RIGHT", 8, 0)
     local percent = info.max <= 3
     local function Show(v) value:SetText(percent and (math.floor(v * 100 + 0.5) .. "%") or tostring(math.floor(v + 0.5))) end
-    bar:SetScript("OnValueChanged", function(_, v)
-        v = tonumber(string.format("%.4f", math.floor(v / info.step + 0.5) * info.step))
+    local bar = Util.CreateSlider(row, CONTROL_WIDTH - 54, info, function(_, v, syncing)
         Show(v)
-        if bar.syncing or Addon.db[key] == v then return end
+        if syncing or Addon.db[key] == v then return end
         Addon.db[key] = v
         Changed(key)
     end)
+    bar:SetPoint("LEFT", row, "LEFT", CONTROL_X - indent + 2, 0)
+    value:SetPoint("LEFT", bar, "RIGHT", 8, 0)
     local tip = Text(info.tip or (key .. "Tip"))
     AddHelp(bar, Text(key), tip)
     AddHelp(row, Text(key), tip)
@@ -449,6 +430,34 @@ local function ChoiceEntries(choices)
     return entries
 end
 
+-- Shared dropdown button wiring (arrow, label bounds, right-click & pad stepping, popup list).
+local function WireChoiceButton(button, justify, choices, getValue, onPick)
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local arrow = Fonts:String(button, "OVERLAY", "Highlight")
+    arrow:SetPoint("RIGHT", -8, 0)
+    arrow:SetText("v")
+    button:SetText("")
+    local buttonText = button.GetFontString and button:GetFontString()
+    if buttonText then
+        buttonText:ClearAllPoints()
+        buttonText:SetPoint("LEFT", 10, 0)
+        buttonText:SetPoint("RIGHT", -22, 0)
+        buttonText:SetJustifyH(justify)
+        buttonText:SetWordWrap(false)
+    end
+    function button.StepChoice(direction)
+        local current, index = getValue(), 1
+        for i, choice in ipairs(choices) do
+            if choice[1] == current then index = i end
+        end
+        onPick(choices[(index - 1 + direction) % #choices + 1][1])
+    end
+    button:SetScript("OnClick", function(_, mouse)
+        if mouse == "RightButton" then button.StepChoice(-1) return end
+        OpenList(button, ChoiceEntries(choices), getValue(), onPick)
+    end)
+end
+
 -- A drop-down: the button shows the choice, a click opens the list of all of them (right click and D-pad left/right step
 -- through them without opening it).
 local function Choice(page, y, key, parent)
@@ -460,19 +469,6 @@ local function Choice(page, y, key, parent)
     Fonts:Button(button)
     button:SetSize(CONTROL_WIDTH, 24)
     button:SetPoint("LEFT", row, "LEFT", CONTROL_X - indent, 0)
-    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    local arrow = Fonts:String(button, "OVERLAY", "Highlight")
-    arrow:SetPoint("RIGHT", -8, 0)
-    arrow:SetText("v")
-    button:SetText("")
-    local buttonText = button.GetFontString and button:GetFontString()
-    if buttonText then
-        buttonText:ClearAllPoints()
-        buttonText:SetPoint("LEFT", 10, 0)
-        buttonText:SetPoint("RIGHT", -22, 0)
-        buttonText:SetJustifyH("CENTER")
-        buttonText:SetWordWrap(false)
-    end
     local function Name()
         for _, choice in ipairs(choices) do
             if choice[1] == Addon.db[key] then return ChoiceName(choice) end
@@ -489,18 +485,7 @@ local function Choice(page, y, key, parent)
         Changed(key)
         page.Refresh()
     end
-    -- Step to the next choice (or the previous one: right click, D-pad left).
-    function button.StepChoice(direction)
-        local index = 1
-        for i, choice in ipairs(choices) do
-            if choice[1] == Addon.db[key] then index = i end
-        end
-        Pick(choices[(index - 1 + direction) % #choices + 1][1])
-    end
-    button:SetScript("OnClick", function(_, mouse)
-        if mouse == "RightButton" then button.StepChoice(-1) return end
-        OpenList(button, ChoiceEntries(choices), Addon.db[key], Pick)
-    end)
+    WireChoiceButton(button, "CENTER", choices, function() return Addon.db[key] end, Pick)
     local tip = Text(key .. "Tip")
     AddHelp(button, Text(key), tip)
     AddHelp(row, Text(key), tip)
@@ -643,11 +628,7 @@ end
 -- Pad navigation
 -- ---------------------------------------------------------------------------------------------
 
-local function Key(key)
-    local ok, text = pcall(function() return Addon.MenuHints:KeyText(key) end)
-    if ok and type(text) == "string" then return text end
-    return GetBindingText and GetBindingText(key, 1) or key
-end
+local function Key(key) return Util.KeyGlyph(key) end
 
 function Window:Mark(node)
     if self.selected and self.selected ~= node then
@@ -739,16 +720,7 @@ end
 
 -- Pad input for the window is switched on out of combat only.
 function Window:EnablePad()
-    local frame = self.frame
-    if not frame or not frame:IsShown() or InCombatLockdown() or not frame.EnableGamePadButton then return end
-    frame:EnableGamePadButton(true)
-    frame:SetPropagateKeyboardInput(true)
-    if self.padOn then return end
-    self.padOn = true
-    frame:SetScript("OnGamePadButtonDown", function(self_, key)
-        if InCombatLockdown() then return end
-        self_:SetPropagateKeyboardInput(not self:PadButton(key))
-    end)
+    Util.EnablePadInput(self.frame, self, self.PadButton)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -883,20 +855,10 @@ local POINTS = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTE
     BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
 
 function Window:Create()
-    local ok, frame = pcall(CreateFrame, "Frame", "ClassicConsoleGamepadUISettings", UIParent, "ButtonFrameTemplate")
-    if not ok then frame = CreateFrame("Frame", "ClassicConsoleGamepadUISettings", UIParent, "BackdropTemplate") end
+    local frame = Util.CreateDialogFrame("ClassicConsoleGamepadUISettings",
+        WIDTH, HEADER + TAB_HEIGHT + SWITCH_HEIGHT + BODY_HEIGHT + HELP_HEIGHT + FOOT_HEIGHT + MARGIN,
+        "ClassicConsoleGamepadUI", function() self:Hide() end)
     self.frame = frame
-    if ButtonFrameTemplate_HidePortrait then pcall(ButtonFrameTemplate_HidePortrait, frame) end
-    if type(frame.Inset) == "table" and frame.Inset.Hide then frame.Inset:Hide() end
-    frame:Hide()
-    frame:SetSize(WIDTH, HEADER + TAB_HEIGHT + SWITCH_HEIGHT + BODY_HEIGHT + HELP_HEIGHT + FOOT_HEIGHT + MARGIN)
-    frame:SetFrameStrata("DIALOG")
-    frame:SetToplevel(true)
-    frame:SetClampedToScreen(true)
-    frame:EnableMouse(true)
-    frame:SetMovable(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", function(f)
         f:StopMovingOrSizing()
         SavePosition(f)
@@ -908,10 +870,6 @@ function Window:Create()
     else
         frame:SetPoint("CENTER")
     end
-    if frame.SetTitle then frame:SetTitle("ClassicConsoleGamepadUI")
-    elseif frame.TitleText then frame.TitleText:SetText("ClassicConsoleGamepadUI") end
-    if frame.CloseButton then frame.CloseButton:SetScript("OnClick", function() self:Hide() end) end
-    tinsert(UISpecialFrames, "ClassicConsoleGamepadUISettings")
 
     self.tabs, self.pages, self.tabButtons = Tabs(), {}, {}
     for index in ipairs(self.tabs) do
@@ -931,13 +889,8 @@ function Window:Create()
     row:SetPoint("RIGHT", frame, "RIGHT", -MARGIN - 4, 0)
     row:SetHeight(SWITCH_HEIGHT - 8)
     row:EnableMouse(true)
-    local box = CreateFrame("CheckButton", nil, row)
-    box:SetSize(26, 26)
+    local box = Util.CreateCheckBox(row, 26)
     box:SetPoint("TOPLEFT", 0, -2)
-    box:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-    box:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-    box:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-    box:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
     box:SetHitRectInsets(0, -400, 0, 0)
     box:SetScript("OnClick", function(b)
         Addon.db.enabled = b:GetChecked() and true or false
@@ -968,34 +921,9 @@ function Window:Create()
         level = math.max(level, frame.TitleContainer:GetFrameLevel() + 1)
     end
     language:SetFrameLevel(level)
-    local langArrow = Fonts:String(language, "OVERLAY", "Highlight")
-    langArrow:SetPoint("RIGHT", -8, 0)
-    langArrow:SetText("v")
-    language:SetText("")
-    local langText = language.GetFontString and language:GetFontString()
-    if langText then
-        langText:ClearAllPoints()
-        langText:SetPoint("LEFT", 10, 0)
-        langText:SetPoint("RIGHT", -22, 0)
-        langText:SetJustifyH("LEFT")
-        langText:SetWordWrap(false)
-    end
-    language:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    local function PickLanguage(value)
-        Addon.db.language = value
-        Changed("language")
-    end
-    function language.StepChoice(direction)
-        local choices, index = Addon.Options.choices.language, 1
-        for i, choice in ipairs(choices) do
-            if choice[1] == Addon.db.language then index = i end
-        end
-        PickLanguage(choices[(index - 1 + direction) % #choices + 1][1])
-    end
-    language:SetScript("OnClick", function(_, mouse)
-        if mouse == "RightButton" then language.StepChoice(-1) return end
-        OpenList(language, ChoiceEntries(Addon.Options.choices.language), Addon.db.language, PickLanguage)
-    end)
+    WireChoiceButton(language, "LEFT", Addon.Options.choices.language,
+        function() return Addon.db.language end,
+        function(value) Addon.db.language = value; Changed("language") end)
     self.languageButton = language
 
     -- The help line: what the row under the mouse or the pad does.

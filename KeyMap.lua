@@ -9,8 +9,9 @@ local _, Addon = ...
 local KeyMap = {}
 Addon.KeyMap = KeyMap
 local Fonts = Addon.Fonts
+local Util = Addon.Util
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
+local WHITE = Util.WHITE
 local CELL_W, CELL_H, GAP = 72, 58, 4
 local KEY_W, KEY_H = 52, 46
 local ROW_LABEL = 84
@@ -43,26 +44,8 @@ local function KeyRows()
     }
 end
 
-local SHORT = { SPACE = "Space", TAB = "Tab", BUTTON3 = "Mouse3", BUTTON4 = "Mouse4", BUTTON5 = "Mouse5", MOUSEWHEELUP = "Wheel+",
-    MOUSEWHEELDOWN = "Wheel-" }
-local MODIFIER_LABELS = { SHIFT = "S", CTRL = "C", ALT = "A" }
-
-local function KeyLabel(key)
-    local prefix, base = "", key
-    while true do
-        local modifier, rest = base:match("^(%u+)%-(.+)$")
-        if not modifier or not MODIFIER_LABELS[modifier] then break end
-        prefix, base = prefix .. MODIFIER_LABELS[modifier] .. "-", rest
-    end
-    return prefix .. (SHORT[base] or base)
-end
-
-local function BindingContext(action)
-    if C_KeyBindings and C_KeyBindings.GetBindingContextForAction then
-        local ok, context = pcall(C_KeyBindings.GetBindingContextForAction, action)
-        if ok then return context end
-    end
-end
+local function KeyLabel(key) return Util.ShortKeyLabel(key, false) end
+local BindingContext = Util.BindingContext
 
 -- The keyboard keys (not the pad's) bound to an action.
 local function KeysOf(action)
@@ -203,7 +186,7 @@ function KeyMap:Chord()
 end
 
 local function Save()
-    if SaveBindings and GetCurrentBindingSet then SaveBindings(GetCurrentBindingSet()) end
+    Util.SaveBindings()
     if Addon.Input then Addon.Input.dirty = true end
     Addon:QueueRefresh(true)
 end
@@ -293,9 +276,8 @@ function KeyMap:OnKey(key)
         self:Refresh()
         return true
     end
-    if IsKeyPressIgnoredForBinding and IsKeyPressIgnoredForBinding(key) then return true end
-    local converted = GetConvertedKeyOrButton and GetConvertedKeyOrButton(key) or key
-    local chord = CreateKeyChordStringUsingMetaKeyState and CreateKeyChordStringUsingMetaKeyState(converted) or converted
+    local chord = Util.CaptureChord(key)
+    if not chord then return true end
     local index = self.listening
     self:StopListening()
     self:Bind(index, chord)
@@ -360,27 +342,13 @@ local function MakeCell(parent, w, h)
 end
 
 function KeyMap:Create()
-    local ok, frame = pcall(CreateFrame, "Frame", "ClassicConsoleGamepadUIKeyMap", UIParent, "ButtonFrameTemplate")
-    if not ok then frame = CreateFrame("Frame", "ClassicConsoleGamepadUIKeyMap", UIParent, "BackdropTemplate") end
+    local frame = Util.CreateDialogFrame("ClassicConsoleGamepadUIKeyMap", WIDTH, HEIGHT,
+        Text("keymapTitle"), function() self:Hide() end)
     self.frame = frame
-    if ButtonFrameTemplate_HidePortrait then pcall(ButtonFrameTemplate_HidePortrait, frame) end
-    if type(frame.Inset) == "table" and frame.Inset.Hide then frame.Inset:Hide() end
-    frame:Hide()
-    frame:SetSize(WIDTH, HEIGHT)
-    frame:SetFrameStrata("DIALOG")
-    frame:SetToplevel(true)
-    frame:SetClampedToScreen(true)
-    frame:EnableMouse(true)
-    frame:SetMovable(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame:SetPoint("CENTER")
-    if frame.SetTitle then frame:SetTitle(Text("keymapTitle")) elseif frame.TitleText then frame.TitleText:SetText(Text("keymapTitle")) end
     local titleText = (frame.GetTitleText and frame:GetTitleText()) or frame.TitleText
     if titleText and Fonts.object.Normal then titleText:SetFontObject(Fonts.object.Normal) end
-    if frame.CloseButton then frame.CloseButton:SetScript("OnClick", function() self:Hide() end) end
-    tinsert(UISpecialFrames, "ClassicConsoleGamepadUIKeyMap")
     frame:SetScript("OnKeyDown", function(f, key)
         local used = self:OnKey(key)
         if not InCombatLockdown() and f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(not used) end
@@ -471,7 +439,7 @@ function KeyMap:Create()
             button.glyphs:SetSize(wide, 18)
             button.glyphs:SetPoint("BOTTOM", button, "BOTTOM", 0, 3)
             button.text:SetPoint("TOP", button, "TOP", 0, -5)
-            button.text:SetText(SHORT[key] or key)
+            button.text:SetText(KeyLabel(key))
             button:SetScript("OnClick", function()
                 self.selected = (self.selected ~= key) and key or nil
                 self.armed = nil
@@ -702,17 +670,7 @@ end
 
 -- Pad input is switched on out of combat only, like the settings window's.
 function KeyMap:EnablePad()
-    local frame = self.frame
-    if not frame or not frame:IsShown() or InCombatLockdown() or not frame.EnableGamePadButton then return end
-    frame:EnableGamePadButton(true)
-    if frame.SetPropagateKeyboardInput then frame:SetPropagateKeyboardInput(true) end
-    if self.padOn then return end
-    self.padOn = true
-    frame:SetScript("OnGamePadButtonDown", function(f, key)
-        if InCombatLockdown() then return end
-        local used = self:PadButton(key)
-        if f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(not used) end
-    end)
+    Util.EnablePadInput(self.frame, self, self.PadButton)
 end
 
 function KeyMap:Relocalize()

@@ -190,9 +190,7 @@ local CALLS = {
     { "UseContainerItem", "C_Container" }, { "SplitContainerItem", "C_Container" },
 }
 
-local function Plain(value)
-    return type(value) == "number" and not (issecretvalue and issecretvalue(value))
-end
+local Plain = Addon.Util.IsReadableNumber
 
 local function SoundName(id)
     if not Quiet.soundNames then

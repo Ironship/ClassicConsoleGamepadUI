@@ -3,15 +3,8 @@ local _, Addon = ...
 -- Split out of Wheels.lua so runtime wheel code stays focused and WatchFocus only hooks on demand.
 local Wheels = Addon.Wheels
 if not Wheels then return end
-
-local function Readable(value)
-    return not issecretvalue or not issecretvalue(value)
-end
-
-local function UsableOf(ok, isUsable, lacking)
-    if ok and isUsable ~= nil and Readable(isUsable) and Readable(lacking) then return isUsable == true, lacking == true end
-    return true, false
-end
+local Util = Addon.Util
+local Readable, UsableOf = Util.IsReadable, Util.UsableOf
 
 -- /cgp wheels sticks: for six seconds a listener (it never takes anything) counts what the game sends for each stick: the names,
 -- how many events and the largest push, and says how the game's own list of sticks is named. Push both sticks about while it runs.

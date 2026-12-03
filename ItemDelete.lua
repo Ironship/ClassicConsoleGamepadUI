@@ -10,16 +10,7 @@ local deleteDialogs = {
 
 -- InputIconTextureState is local to Blizzard's InputIconTexture.lua.
 local NORMAL, ACTIVE, DISABLED = 1, 4, 5
-local STRATA = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
-
--- Draw above the dialog's strata: its translucent background covers frames
--- that only share its strata whenever the toplevel popup is raised.
-local function StrataAbove(strata)
-    for i, name in ipairs(STRATA) do
-        if name == strata then return STRATA[math.min(i + 1, #STRATA)] end
-    end
-    return "FULLSCREEN_DIALOG"
-end
+local StrataAbove = Addon.Util.StrataAbove
 
 local BIND = [[
     self:ClearBindings()
