@@ -10,7 +10,12 @@ local SLOTS = Wheels.SLOTS
 local DOCK = { slot = 24, radius = 60, face = 152, cellW = 156, cellH = 178, head = 40, pad = 8 }
 local BOUNDS_EXTRA = 320
 
-local BAG_FRAMES = { "ContainerFrameCombinedBags" }
+local BAG_FRAMES = {
+    "ContainerFrameCombinedBags",
+    "Baganator_CategoryViewBackpackViewFrame", "Baganator_SingleViewBackpackViewFrame",
+    "BetterBagsBagBackpack", "BagnonInventory1", "CombuctorInventory1",
+    "ArkInventoryFrame1", "ElvUI_ContainerFrame", "AdiBagsContainer1", "LiteBagBackpack",
+}
 for i = 1, 13 do BAG_FRAMES[#BAG_FRAMES + 1] = "ContainerFrame" .. i end
 
 local function Text(key) return Addon.L[key] end
@@ -201,10 +206,12 @@ function Wheels:CreateDock()
     dock.SmartNavigationCloseHandler = function()
         if GetCursorInfo() ~= nil then
             ClearCursor()
+            return true
         elseif self.previewing then
             self:Preview(false)
+            return true
         end
-        return true
+        return false
     end
     dock:SetScript("OnShow", function()
         dock.watch.mouseWasDown = IsMouseButtonDown("LeftButton") and true or false
@@ -277,7 +284,7 @@ local function DragWindows()
     if Shown(CollectionsJournal) then sources[#sources + 1] = CollectionsJournal end
     local around = {}
     for index, frame in ipairs(sources) do around[index] = frame end
-    if #sources > 0 and Shown(CharacterFrame) then around[#around + 1] = CharacterFrame end
+    if (#sources > 0 or Carrying()) and Shown(CharacterFrame) then around[#around + 1] = CharacterFrame end
     if #sources > 0 and Shown(SpellFlyout) and not SpellFlyout.isActionBar then around[#around + 1] = SpellFlyout end
     return sources, around
 end

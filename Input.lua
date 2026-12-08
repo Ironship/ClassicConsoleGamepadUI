@@ -222,6 +222,11 @@ local APPLY_PAD = [[
     self:ClearBindings()
     local main = self:GetFrameRef("mainheader")
     if not self:GetAttribute("padenabled") or not main or not main:IsShown() or not main:GetAttribute("enabled") then return end
+    local wheel = self:GetFrameRef("wheellayer")
+    if wheel and wheel:GetAttribute("openwheel") then return end
+    local page1Id = self:GetAttribute("padpage1id")
+    local p1src = self:GetFrameRef("page1source")
+    if page1Id and p1src and p1src:GetID() ~= page1Id then return end
     for i = 1, self:GetAttribute("overridecount") or 0 do
         local bar = self:GetFrameRef("overridebar" .. i)
         if bar and bar ~= skip and bar:IsShown() then return end
@@ -233,7 +238,25 @@ local APPLY_PAD = [[
 ]]
 
 local PAD_STATE_COMBAT = [[
-    if newstate == "combat" and self:GetAttribute("padenabled") then
+    if newstate ~= "combat" then return end
+    local main = self:GetFrameRef("mainheader")
+    if main and main:GetAttribute("blockedbynonsecure") then
+        local blocked = false
+        for i = 1, main:GetAttribute("blockercount") or 0 do
+            local frame = main:GetFrameRef("blocker" .. i)
+            if frame and frame:IsShown() then blocked = true; break end
+        end
+        if not blocked then
+            main:SetAttribute("blockedbynonsecure", false)
+            main:SetAttribute("enabled", true)
+            if self:GetAttribute("padresume") then
+                self:SetAttribute("padresume", false)
+                self:SetAttribute("padenabled", true)
+            end
+            main:Show()
+        end
+    end
+    if self:GetAttribute("padenabled") then
         self:RunAttribute("applypad")
     end
 ]]
@@ -558,15 +581,15 @@ end
 
 function Input:IsBlocked()
     if self.disabled then return false end
-    if not InCombatLockdown() and SettingsPanel and SettingsPanel:IsShown() then
-        self.blockedBy = "SettingsPanel"
-        return true
-    end
     for frame in pairs(self.blockers or {}) do
         if frame:IsShown() then
             self.blockedBy = frame:GetName() or "unnamed"
             return true
         end
+    end
+    if not InCombatLockdown() and SettingsPanel and SettingsPanel:IsShown() then
+        self.blockedBy = "SettingsPanel"
+        return true
     end
     self.blockedBy = nil
     return false
@@ -662,6 +685,9 @@ function Input:Create(native, unit, bars)
     padHeader.OnOverrideBarHidden = function(_, isShortcuts) self:OnOverrideBarHidden(isShortcuts) end
     SetRef(padHeader, "mainheader", header)
     SetRef(header, "padheader", padHeader)
+    local topButtons = unit and unit.actionBars and unit.actionBars.topBar and unit.actionBars.topBar.actionButtons
+    if topButtons and topButtons[1] then SetRef(padHeader, "page1source", topButtons[1]) end
+    if Addon.Wheels and Addon.Wheels.layer then SetRef(padHeader, "wheellayer", Addon.Wheels.layer) end
     if type(RegisterStateDriver) == "function" then
         pcall(RegisterStateDriver, padHeader, "combat", "[combat] combat; peace")
     end
@@ -699,7 +725,10 @@ function Input:Create(native, unit, bars)
     end
     padHeader:SetAttribute("overridecount", overrideCount)
     local page1Id = Page1Slot1ID()
-    if page1Id then header:SetAttribute("padpage1id", page1Id) end
+    if page1Id then
+        header:SetAttribute("padpage1id", page1Id)
+        padHeader:SetAttribute("padpage1id", page1Id)
+    end
     header:HookScript("OnAttributeChanged", function(_, attr, value)
         if attr == "kbdflyout" and value then self:ToggleKbdFlyout(value) end
     end)
@@ -843,6 +872,10 @@ end
 -- Binding sync, reclaim detection & Refresh
 -- ---------------------------------------------------------------------------------------------
 
+local function IsCompactBothSlot(i)
+    return (i >= 21 and i <= 24) or (i >= 33 and i <= 36)
+end
+
 function Input:UpdateBindings()
     local header, padHeader = self.header, self.padHeader
     local kbdCount, padCount = 0, 0
@@ -868,8 +901,9 @@ function Input:UpdateBindings()
     for i, button in pairs(self.buttons) do
         local slot = Addon.Display.slots[i]
         slot.Key:SetText("")
-        self.labelShown[i] = slot:IsShown()
-        if slot:IsShown() then
+        local shown = slot:IsShown()
+        self.labelShown[i] = shown
+        if shown or (Addon.Layout.compact and IsCompactBothSlot(i)) then
             local label
             pcall(function()
                 local action = slot.bindingAction
@@ -886,7 +920,7 @@ function Input:UpdateBindings()
                     end
                 end
             end)
-            slot.Key:SetText(label or "")
+            if shown then slot.Key:SetText(label or "") end
         end
     end
     header:SetAttribute("bindingcount", kbdCount)
@@ -973,6 +1007,7 @@ end
 
 local function OwnPadOverlayActive()
     if Addon.Wheels and Addon.Wheels.open then return true end
+    if Input.kbdFlyout and Input.kbdFlyout:IsShown() then return true end
     if Addon.Keyboard and Addon.Keyboard.pad and Addon.Keyboard.pad:IsShown() then return true end
     if Addon.ItemDelete and Addon.ItemDelete.header and Addon.ItemDelete.header:IsShown() then return true end
     return false
@@ -998,6 +1033,24 @@ function Input:PadBindingsLost()
     return padDropped
 end
 
+function Input:RegisterWheelLayer(layer)
+    if self.padHeader and layer and not InCombatLockdown() then
+        SetRef(self.padHeader, "wheellayer", layer)
+    end
+end
+
+-- Single source of truth for whether Display should paint keyboard bars 1-3 on page 1.
+function Input:ShowsKeyboardBar(page)
+    if Addon.db.padKeyboard ~= true or page ~= 1 then return false end
+    if self.disabled or not self.padButtons then return false end
+    if not InCombatLockdown() and PadFree() and not self:OverrideBarShown()
+        and not self:InShortcutsGrace() and not OwnPadOverlayActive()
+        and not self.padApplied and self:ForeignPadOverridden() then
+        return false
+    end
+    return true
+end
+
 function Input:SyncPadBindings()
     local padHeader = self.padHeader
     if not padHeader or InCombatLockdown() then return end
@@ -1017,7 +1070,13 @@ function Input:SyncPadBindings()
         self.padPending = nil
         return
     end
-    if OwnPadOverlayActive() then return end
+    if OwnPadOverlayActive() then
+        if self.padApplied then
+            self:ExecBindings(padHeader, "self:ClearBindings()")
+            self.padApplied = false
+        end
+        return
+    end
     if not self.padApplied or self.padPending then
         self:ExecBindings(padHeader, APPLY_PAD)
         self.padApplied = true
@@ -1039,6 +1098,15 @@ function Input:SlotsChanged()
     return false
 end
 
+local function SetNonSecureBlock(header, padHeader, blocked, padResume)
+    if header:GetAttribute("blockedbynonsecure") ~= blocked then
+        header:SetAttribute("blockedbynonsecure", blocked)
+    end
+    if padHeader and padHeader:GetAttribute("padresume") ~= padResume then
+        padHeader:SetAttribute("padresume", padResume)
+    end
+end
+
 function Input:Refresh(wanted, native, unit, bars)
     if self.disabled then self:RestoreAfterError(); return false end
     if InCombatLockdown() then self.combatTouched = true; return self:IsEnabled() end
@@ -1054,6 +1122,7 @@ function Input:Refresh(wanted, native, unit, bars)
     if not wanted then
         self:HideKbdFlyout()
         if header:IsShown() then Addon:Trace("Input off") end
+        SetNonSecureBlock(header, self.padHeader, false, false)
         self:SyncNativeMouse(true)
         self:DisablePadHeader(false)
         header:SetAttribute("enabled", false)
@@ -1065,7 +1134,10 @@ function Input:Refresh(wanted, native, unit, bars)
     if header:GetAttribute("padkeyboard") ~= padKeyboard then header:SetAttribute("padkeyboard", padKeyboard) end
     if not header:GetAttribute("padpage1id") then
         local page1Id = Page1Slot1ID()
-        if page1Id then header:SetAttribute("padpage1id", page1Id) end
+        if page1Id then
+            header:SetAttribute("padpage1id", page1Id)
+            if self.padHeader then self.padHeader:SetAttribute("padpage1id", page1Id) end
+        end
     end
     local attackStart = Addon.db.attackStart == true
     if header:GetAttribute("attackstart") ~= attackStart then header:SetAttribute("attackstart", attackStart) end
@@ -1082,6 +1154,7 @@ function Input:Refresh(wanted, native, unit, bars)
         self:UpdateBindings()
     end
     if self.bindingMode then
+        SetNonSecureBlock(header, self.padHeader, false, false)
         self:DisablePadHeader(true)
         header:SetAttribute("enabled", false)
         self:ExecBindings(header, APPLY_BINDINGS)
@@ -1091,12 +1164,15 @@ function Input:Refresh(wanted, native, unit, bars)
     local geometryChanged = self.layoutRevision ~= Addon.Layout.revision
     if bindingsDirty or geometryChanged then self:ObserveBlockers(bars, unit) end
     if self:IsBlocked() then
+        local nonSecure = self.blockedBy == "SettingsPanel" and self.layoutRevision == Addon.Layout.revision
+        SetNonSecureBlock(header, self.padHeader, nonSecure, nonSecure and Addon.db.padKeyboard == true and self.padButtons ~= nil)
         self:DisablePadHeader(false)
         header:SetAttribute("enabled", false)
         self:SetHeaderShown(false)
         self.state = "blocked"
         return false
     end
+    SetNonSecureBlock(header, self.padHeader, false, false)
     if geometryChanged then
         header:SetAttribute("compact", Addon.Layout.compact)
         for i, button in pairs(self.buttons) do
@@ -1110,7 +1186,10 @@ function Input:Refresh(wanted, native, unit, bars)
             end
             local _, index = SlotAction(i)
             if index then button:SetAttribute("index", index) end
-            button:SetShown(slot:IsShown())
+            local shown = slot:IsShown()
+            local hiddenBind = not shown and Addon.Layout.compact and IsCompactBothSlot(i)
+            button:EnableMouse(shown)
+            button:SetShown(shown or hiddenBind)
         end
         self.layoutRevision = Addon.Layout.revision
     end
@@ -1119,7 +1198,10 @@ function Input:Refresh(wanted, native, unit, bars)
             local slot = Addon.Display.slots[i]
             if slot then
                 local shown = slot:IsShown()
-                if button:IsShown() ~= shown then button:SetShown(shown) end
+                local hiddenBind = not shown and Addon.Layout.compact and IsCompactBothSlot(i)
+                local wantShown = shown or hiddenBind
+                if button:IsShown() ~= wantShown then button:SetShown(wantShown) end
+                if button:IsMouseEnabled() ~= shown then button:EnableMouse(shown) end
                 if not shown then slot.Key:SetText("") end
             end
         end

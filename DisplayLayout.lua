@@ -525,14 +525,49 @@ local function PickupFlyout(flyoutID)
     end
 end
 
+local function PickupMount(mountID)
+    if not C_MountJournal or not C_MountJournal.Pickup then return end
+    if mountID == 0 then C_MountJournal.Pickup(0); return end
+    if C_MountJournal.GetDisplayedMountID and C_MountJournal.GetNumDisplayedMounts then
+        for i = 1, C_MountJournal.GetNumDisplayedMounts() or 0 do
+            if C_MountJournal.GetDisplayedMountID(i) == mountID then
+                C_MountJournal.Pickup(i)
+                return
+            end
+        end
+    end
+    if C_MountJournal.GetMountInfoByID and C_Spell and C_Spell.PickupSpell then
+        local _, spellID = C_MountJournal.GetMountInfoByID(mountID)
+        if spellID then C_Spell.PickupSpell(spellID) end
+    end
+end
+
+local function PickupCompanionBySpell(subType, spellID)
+    if not subType or not PickupCompanion or not GetNumCompanions or not GetCompanionInfo then return end
+    for i = 1, GetNumCompanions(subType) or 0 do
+        local _, _, id = GetCompanionInfo(subType, i)
+        if id == spellID then
+            PickupCompanion(subType, i)
+            return
+        end
+    end
+end
+
 local function PickupCopy(slot)
-    local kind, id = GetActionInfo(slot)
+    local kind, id, subType = GetActionInfo(slot)
     ClearCursor()
     if not id then return false end
     if kind == "spell" then C_Spell.PickupSpell(id)
     elseif kind == "item" then C_Item.PickupItem(id)
     elseif kind == "macro" then PickupMacro(id)
-    elseif kind == "flyout" then PickupFlyout(id) end
+    elseif kind == "flyout" then PickupFlyout(id)
+    elseif kind == "summonmount" then PickupMount(id)
+    elseif kind == "summonpet" and C_PetJournal and C_PetJournal.PickupPet then C_PetJournal.PickupPet(id)
+    elseif kind == "companion" then PickupCompanionBySpell(subType, id)
+    elseif kind == "equipmentset" and C_EquipmentSet and C_EquipmentSet.PickupEquipmentSet then
+        local setID = type(id) == "string" and C_EquipmentSet.GetEquipmentSetID and C_EquipmentSet.GetEquipmentSetID(id) or id
+        if setID then C_EquipmentSet.PickupEquipmentSet(setID) end
+    end
     return GetCursorInfo() ~= nil
 end
 
@@ -574,6 +609,8 @@ function Display:SnapshotEditor()
                 elseif GetActionInfo(storage) then
                     PickupAction(storage)
                 end
+            elseif GetActionInfo(storage) then
+                PickupAction(storage)
             end
             ClearCursor()
         end

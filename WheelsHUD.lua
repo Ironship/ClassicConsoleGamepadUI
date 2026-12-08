@@ -148,7 +148,9 @@ function Wheels.CreateSlotFrame(parent, slot, size, radius)
 
     if size >= 40 then
         frame.Number = Addon.Fonts:String(labels, "OVERLAY", "HighlightSmall")
-        frame.Number:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 4, -2)
+        frame.Number:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", -2, -2)
+        frame.Count = labels:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        frame.Count:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
     end
     frame.slot = slot
     return frame
@@ -522,7 +524,9 @@ local function ActionState(frame, action)
         end
     end
     local usable, lacking = Util.UsableOf(pcall(C_ActionBar.IsUsableAction, action))
-    return long, usable, lacking
+    local outOfRange = Util.ActionOutOfRange(action)
+    local countText, depleted = Util.ActionCount(action)
+    return long, usable, lacking, outOfRange, countText, depleted
 end
 
 local function SpellState(frame, spellID)
@@ -533,10 +537,10 @@ local function SpellState(frame, spellID)
     else
         frame.Cooldown:Clear()
     end
-    if frame.cdUsable ~= nil then return long, frame.cdUsable, false end
-    if type(spellID) ~= "number" or not (C_Spell and C_Spell.IsSpellUsable) then return long, true, false end
+    if frame.cdUsable ~= nil then return long, frame.cdUsable, false, false, "", false end
+    if type(spellID) ~= "number" or not (C_Spell and C_Spell.IsSpellUsable) then return long, true, false, false, "", false end
     local usable, lacking = Util.UsableOf(pcall(C_Spell.IsSpellUsable, spellID))
-    return long, usable, lacking
+    return long, usable, lacking, false, "", false
 end
 
 local function PetState(frame, index)
@@ -545,22 +549,27 @@ local function PetState(frame, index)
     if ok and Util.IsReadableNumber(start) and Util.IsReadableNumber(duration)
         and enable and enable ~= 0 and start > 0 and duration > 0 then
         cooldown:SetCooldown(start, duration)
-        return duration > GCD_SECONDS, frame.cdUsable ~= false, false
+        return duration > GCD_SECONDS, frame.cdUsable ~= false, false, false, "", false
     end
     cooldown:Clear()
-    return false, frame.cdUsable ~= false, false
+    return false, frame.cdUsable ~= false, false, false, "", false
 end
 
-local function PaintIcon(frame, long, usable, lacking)
+local function PaintIcon(frame, long, usable, lacking, outOfRange, depleted)
     local icon = frame.Icon
-    if long then
+    if long or depleted then
         icon:SetDesaturated(true)
-        icon:SetVertexColor(0.6, 0.6, 0.6, 1)
+        local shade = depleted and 0.45 or 0.6
+        icon:SetVertexColor(shade, shade, shade, 1)
         return
     end
     icon:SetDesaturated(false)
     if usable then
-        icon:SetVertexColor(1, 1, 1, 1)
+        if outOfRange then
+            icon:SetVertexColor(1, 0.35, 0.35, 1)
+        else
+            icon:SetVertexColor(1, 1, 1, 1)
+        end
     elseif lacking then
         icon:SetVertexColor(0.5, 0.5, 1, 1)
     else
@@ -568,19 +577,30 @@ local function PaintIcon(frame, long, usable, lacking)
     end
 end
 
+local function PaintCount(frame, text, depleted)
+    if not frame.Count then return end
+    frame.Count:SetText(text or "")
+    if depleted then
+        frame.Count:SetTextColor(1, 0.35, 0.35)
+    else
+        frame.Count:SetTextColor(1, 1, 1)
+    end
+end
+
 local function ReadState(frame)
-    local long, usable, lacking = false, true, false
+    local long, usable, lacking, outOfRange, countText, depleted = false, true, false, false, "", false
     if frame.cdAction then
-        long, usable, lacking = ActionState(frame, frame.cdAction)
+        long, usable, lacking, outOfRange, countText, depleted = ActionState(frame, frame.cdAction)
     elseif frame.cdSpell then
-        long, usable, lacking = SpellState(frame, frame.cdSpell)
+        long, usable, lacking, outOfRange, countText, depleted = SpellState(frame, frame.cdSpell)
     elseif frame.cdPet then
-        long, usable, lacking = PetState(frame, frame.cdPet)
+        long, usable, lacking, outOfRange, countText, depleted = PetState(frame, frame.cdPet)
     else
         frame.Cooldown:Clear()
     end
     frame.cdLong = long
-    PaintIcon(frame, long, usable, lacking)
+    PaintIcon(frame, long, usable, lacking, outOfRange, depleted)
+    PaintCount(frame, countText, depleted)
 end
 
 function Wheels:UpdateState(frame)
@@ -589,7 +609,8 @@ function Wheels:UpdateState(frame)
     if not ok then
         self.stateError = tostring(err)
         pcall(frame.Cooldown.Clear, frame.Cooldown)
-        pcall(PaintIcon, frame, false, true, false)
+        pcall(PaintIcon, frame, false, true, false, false, false)
+        pcall(PaintCount, frame, "", false)
     end
 end
 
@@ -723,41 +744,35 @@ function Wheels:DrawHeader()
 end
 
 local function ResolveSelectedText()
-    local name, description
+    local name, spellID
     if Wheels.flyoutSpells then
         local spell = Wheels.selected and Wheels.flyoutSpells[Wheels.selected]
         if spell then
             local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spell.id)
             name = (type(info) == "table" and info.name) or spell.name or tostring(spell.id)
-            if C_Spell and C_Spell.GetSpellDescription then
-                local ok, value = pcall(C_Spell.GetSpellDescription, spell.id)
-                if ok then description = value end
-            end
+            spellID = spell.id
         end
     elseif Wheels.open and Wheels:IsPetWheel(Wheels.open) then
         local entry = Wheels.selected and Wheels:PetSlot(Wheels.open, Wheels.selected)
         name = entry and entry.name
-        if entry and entry.kind == "spell" and C_Spell and C_Spell.GetSpellDescription then
-            local ok, value = pcall(C_Spell.GetSpellDescription, entry.id)
-            if ok then description = value end
-        end
+        if entry and entry.kind == "spell" then spellID = entry.id end
     else
         local entry = Wheels.selected and Wheels.open and Wheels:Get(Wheels.open, Wheels.selected)
         name = entry and Wheels.Describe(entry)
         if entry then
             local ok, kind, id = pcall(GetActionInfo, entry)
-            if ok and kind == "spell" and C_Spell and C_Spell.GetSpellDescription then
-                local good, value = pcall(C_Spell.GetSpellDescription, id)
-                if good then description = value end
-            elseif ok and kind == "item" then
-                local getItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
-                if type(getItemInfo) == "function" then
-                    local values = { pcall(getItemInfo, id) }
-                    if values[1] then description = values[19] end
+            if ok and kind == "spell" then
+                spellID = id
+            elseif ok and kind == "item" and id then
+                local getItemSpell = C_Item and C_Item.GetItemSpell or GetItemSpell
+                if type(getItemSpell) == "function" then
+                    local okSpell, _, itemSpellID = pcall(getItemSpell, id)
+                    if okSpell and Util.IsReadableNumber(itemSpellID) then spellID = itemSpellID end
                 end
             end
         end
     end
+    local description = Util.SpellDescription(spellID)
     if type(description) == "string" then
         description = description:gsub("[\r\n]+", " "):gsub("  +", " ")
         if description == "" then description = nil end
@@ -858,14 +873,16 @@ end
 local function Update()
     Wheels:Freshen()
     if Wheels.holding and GetTime() - (Wheels.holdingAt or 0) > Wheels.MAX_HOLD then
-        Wheels.holding = nil
-        Wheels:SetSticks(false)
-        if Addon.db.wheelToggle then Wheels:Cancel() end
+        if not (Addon.db.wheelToggle and InCombatLockdown()) then
+            Wheels.holding = nil
+            Wheels:SetSticks(false)
+            if Addon.db.wheelToggle then Wheels:Cancel() end
+        end
     end
     local len, x, y = Wheels:Stick()
     local slot = Wheels.SlotOf(len, x, y)
     local now = GetTime()
-    local keep = Wheels.previewing and 0 or KeepSeconds()
+    local keep = (Wheels.previewing or InCombatLockdown()) and 0 or KeepSeconds()
     local waited = Wheels.latchAt and now - Wheels.latchAt or 0
     if slot then
         Wheels.latch, Wheels.latchAt = slot, now
@@ -887,6 +904,7 @@ function Wheels:SetOpen(wheel)
         self:SetSticks(false)
         HideTimer(self.hud)
         if self.hud then self.hud:SetScript("OnUpdate", nil); self.hud:Hide() end
+        if Addon.Input and not InCombatLockdown() then Addon.Input:SyncPadBindings() end
         return
     end
     self:CreateHUD()
@@ -898,6 +916,7 @@ function Wheels:SetOpen(wheel)
     self:Redraw()
     self.hud:SetScript("OnUpdate", Update)
     self.hud:Show()
+    if Addon.Input and not InCombatLockdown() then Addon.Input:SyncPadBindings() end
 end
 
 function Wheels:SetFlyout(flyoutID)
@@ -994,7 +1013,14 @@ function Wheels:SetEditing(on)
         hud.Done:SetPoint("TOP", hud, "BOTTOM", 0, -92)
         hud.Done:SetScript("OnClick", function() self:Preview(false) end)
         hud:SetScript("OnGamePadButtonDown", function(_, button)
-            if button == "PAD2" and self.previewing then self:Preview(false) end
+            if not self.previewing then return end
+            if button == "PAD2" then
+                self:Preview(false)
+            elseif button == "PADLSHOULDER" or button == "PADDLEFT" then
+                self:SetPage(((self.open or 1) - 2) % COUNT + 1)
+            elseif button == "PADRSHOULDER" or button == "PADDRIGHT" then
+                self:SetPage(((self.open or 1) % COUNT) + 1)
+            end
         end)
     end
     if not InCombatLockdown() and hud.EnableGamePadButton then pcall(hud.EnableGamePadButton, hud, on and true or false) end

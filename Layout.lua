@@ -162,6 +162,20 @@ end
 function Layout:BlockKeyRing(block)
     local button = KeyRingButton
     if not button or not button.SetMouseClickEnabled then return end
+    if not self.keyRingHooked then
+        self.keyRingHooked = true
+        button:HookScript("OnEnter", function(f)
+            if self.keyRingAlpha == nil then return end
+            local tip = Addon.L and Addon.L.keyRingBlocked
+            if not tip or tip == "" then return end
+            GameTooltip:SetOwner(f, "ANCHOR_LEFT")
+            GameTooltip:SetText(tip, 1, 0.82, 0, 1, true)
+            GameTooltip:Show()
+        end)
+        button:HookScript("OnLeave", function(f)
+            if self.keyRingAlpha ~= nil and GameTooltip:GetOwner() == f then GameTooltip:Hide() end
+        end)
+    end
     if block then
         if self.keyRingAlpha == nil then self.keyRingAlpha = button:GetAlpha() end
         button:SetMouseClickEnabled(false)

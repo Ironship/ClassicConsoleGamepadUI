@@ -9,6 +9,7 @@ local text = Addon.L
 local controls = {
     { key = "enabled", default = true, section = "layout" },
     { key = "compact", default = true },
+    { key = "compactBothCD", default = true, parent = "compact" },
     { key = "groupBoth", default = false },
     { key = "crossFirst", default = false },
     { key = "padKeyboard", default = false },

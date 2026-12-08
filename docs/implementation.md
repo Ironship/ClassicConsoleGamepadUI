@@ -5,9 +5,26 @@ item. If the same item remains on the cursor and the slot does not hold it, the
 item is skipped until it leaves the bags, the wheel settings change, the UI
 reloads, or `/cgp wheels dyn retry` is used; items already on the wheel remain
 there. This does not classify an item as unusable from missing item data.
+Dynamic item classification also filters out items whose required level exceeds
+`UnitLevel("player")` (calling `C_Item.RequestLoadItemDataByID` when uncached and
+refreshing on `PLAYER_LEVEL_UP`), balances food and drink slots for mana classes
+via language-independent drink spell IDs, and includes equipped On-Use trinkets
+(slots 13 and 14, refreshing on `PLAYER_EQUIPMENT_CHANGED` for those slots only).
 `/cgp wheels dyn` reports immediate write results and current slot contents;
 `/cgp status` reports the latest blocked-action event since reload, including its
 attributed addon and function.
+
+When `SettingsPanel` is the only active blocker and the layout matches the current
+revision, `Input:Refresh` marks `blockedbynonsecure` (and `padresume` when
+`padKeyboard` is active) on the secure headers so `[combat]` automatically restores
+classic hitboxes and `padKeyboard` bindings in combat without taint. Keyboard-bar
+spell flyout popups (`ClassicConsoleGamepadUIFlyout`) inherit
+`SecureHandlerStateTemplate` with an `_onstate-combat` driver that clears their
+temporary `PAD1` override binding and hides the popup inside secure combat
+execution. In Compact mode, `LT+RT` slots (`21..24`, `33..36`) keep mouse-disabled
+secure click targets so dedicated keyboard shortcuts work, while optional
+`compactBothCD` mirrors only active (>1.5 s, non-GCD) `LT+RT` cooldowns above the
+bar using `HookSource` cooldown hooks and `OnCooldownDone` callbacks.
 
 When status-bar placement is disabled, bars retain their Edit Mode size and
 custom position. A bar still in the game's default position is moved only if it

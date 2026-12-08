@@ -379,5 +379,10 @@ Addon.Locales.Register("enUS", "English", {
     btnStart = "Start",
     btnShow = "Show",
     btnReset = "Reset",
+    compactBothCD = "Show active LT+RT cooldowns",
+    compactBothCDTip = "In Compact mode the LT+RT slots are hidden until both triggers are held. With this on, any LT+RT ability currently on cooldown appears in a small strip above the bars and vanishes once ready.",
+    bindPadBlocked = "Gamepad buttons cannot be assigned here (use the game's Gamepad Action Bar settings instead).",
+    wheelDynamicConfirm = "%d existing action(s) on bar(s) %s will be overwritten by Dynamic Wheels. Click again within 4 seconds to confirm.",
+    keyRingBlocked = "Keyring is disabled on the classic bar in Gamepad Mode due to a client bug. Open your bags to access keys.",
     keyboardShow = "Show the keyboard",
 })

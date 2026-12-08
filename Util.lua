@@ -44,6 +44,41 @@ function Util.UsableOf(ok, isUsable, lacking)
     return true, false
 end
 
+-- Returns display count text ("12", "0", "*", or "") and depleted flag (true when count == 0).
+function Util.ActionCount(action)
+    if type(action) ~= "number" or action <= 0 then return "", false end
+    local isConsFn = C_ActionBar and C_ActionBar.IsConsumableAction or IsConsumableAction
+    local isStackFn = C_ActionBar and C_ActionBar.IsStackableAction or IsStackableAction
+    local countFn = C_ActionBar and C_ActionBar.GetActionUseCount or GetActionCount
+    local okC, isCons = isConsFn and pcall(isConsFn, action)
+    local okS, isStack = isStackFn and pcall(isStackFn, action)
+    if not ((okC and Util.IsReadable(isCons) and isCons) or (okS and Util.IsReadable(isStack) and isStack)) then
+        return "", false
+    end
+    local okN, count = countFn and pcall(countFn, action)
+    if not okN or not Util.IsReadableNumber(count) then return "", false end
+    if count > 999 then return "*", false end
+    return tostring(count), count == 0
+end
+
+function Util.ActionOutOfRange(action)
+    if type(action) ~= "number" or action <= 0 or not (C_ActionBar and C_ActionBar.IsActionInRange) then
+        return false
+    end
+    local ok, inRange = pcall(C_ActionBar.IsActionInRange, action)
+    return ok and Util.IsReadable(inRange) and inRange == false
+end
+
+function Util.SpellDescription(spellID)
+    if type(spellID) ~= "number" or not (C_Spell and C_Spell.GetSpellDescription) then return nil end
+    local ok, value = pcall(C_Spell.GetSpellDescription, spellID)
+    return ok and Util.IsReadableString(value) and value or nil
+end
+
+function Util.IsPadKey(key)
+    return type(key) == "string" and key:sub(1, 3) == "PAD"
+end
+
 -- Calls fn through Blizzard's taint barrier when present, falling back to pcall.
 function Util.Barrier(...)
     local call = securecallfunction

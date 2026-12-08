@@ -172,8 +172,9 @@ local STRUCTURAL_EVENTS = {
     "PET_BAR_UPDATE", "UNIT_PET", "PET_UI_UPDATE", "PET_BAR_UPDATE_USABLE",
 }
 local STATE_EVENTS = {
-    "ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_USABLE", "ACTION_USABLE_CHANGED", "SPELL_UPDATE_COOLDOWN",
-    "SPELL_UPDATE_USABLE", "BAG_UPDATE_COOLDOWN", "PET_BAR_UPDATE_COOLDOWN", "UPDATE_SHAPESHIFT_FORM",
+    "ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_USABLE", "ACTIONBAR_UPDATE_STATE", "ACTION_USABLE_CHANGED",
+    "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED",
+    "PET_BAR_UPDATE_COOLDOWN", "UPDATE_SHAPESHIFT_FORM", "PLAYER_TARGET_CHANGED", "MODIFIER_STATE_CHANGED",
 }
 local STATE_EVENT_SET = {}
 for _, event in ipairs(STRUCTURAL_EVENTS) do pcall(watcher.RegisterEvent, watcher, event) end
@@ -364,24 +365,27 @@ function Wheels:Trace(format, ...)
     if Addon.traceWheels then Addon:Print("wheels: " .. string.format(format, ...)) end
 end
 
+function Wheels:WarnDynamic(wheel)
+    local category = self:DynamicCategory(wheel)
+    if not category then return false end
+    local now = GetTime()
+    self.lastPlace = now
+    if not self.dynWarnAt or now - self.dynWarnAt >= 1.5 then
+        self.dynWarnAt = now
+        local free = self:ManualWheelList()
+        local catName = Text("dynName" .. category)
+        if free then
+            Addon:Print(string.format(Text("wheelDynamicBlocked"), wheel, catName, free))
+        else
+            Addon:Print(string.format(Text("wheelDynamicAllBlocked"), wheel, catName))
+        end
+    end
+    return true
+end
+
 function Wheels:Place(wheel, slot)
     if InCombatLockdown() then Addon:Print(Text("wheelCombat")); return end
-    local category = self:DynamicCategory(wheel)
-    if category then
-        local now = GetTime()
-        self.lastPlace = now
-        if not self.dynWarnAt or now - self.dynWarnAt >= 1.5 then
-            self.dynWarnAt = now
-            local free = self:ManualWheelList()
-            local catName = Text("dynName" .. category)
-            if free then
-                Addon:Print(string.format(Text("wheelDynamicBlocked"), wheel, catName, free))
-            else
-                Addon:Print(string.format(Text("wheelDynamicAllBlocked"), wheel, catName))
-            end
-        end
-        return
-    end
+    if self:WarnDynamic(wheel) then return end
     self.lastPlace = GetTime()
     local action = Wheels.ActionOf(wheel, slot)
     self:Trace("place on wheel %s slot %s (action %s), cursor=%s", tostring(wheel), tostring(slot), tostring(action), tostring((GetCursorInfo())))
@@ -394,7 +398,7 @@ end
 
 function Wheels:Remove(wheel, slot, toCursor)
     if InCombatLockdown() then Addon:Print(Text("wheelCombat")); return end
-    if self:IsPetWheel(wheel) then return end
+    if self:WarnDynamic(wheel) then return end
     local action = Wheels.ActionOf(wheel, slot)
     if not Wheels.Filled(action) then return end
     PickupAction(action)
@@ -509,11 +513,16 @@ function Wheels:CaptureKey(wheel, done)
             local taken = self:CaptureInput(key)
             if not InCombatLockdown() and f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(not taken) end
         end)
+        frame:SetScript("OnGamePadButtonDown", function(_, key) self:CaptureInput(key) end)
         frame:SetScript("OnMouseDown", function(_, button) self:CaptureInput(button) end)
         frame:RegisterEvent("PLAYER_REGEN_DISABLED")
         frame:SetScript("OnEvent", function(f) f:Hide() end)
+        frame:SetScript("OnHide", function(f)
+            if not InCombatLockdown() and f.EnableGamePadButton then pcall(f.EnableGamePadButton, f, false) end
+        end)
         self.capture = frame
     end
+    if not InCombatLockdown() and frame.EnableGamePadButton then pcall(frame.EnableGamePadButton, frame, true) end
     frame.wheel, frame.done = wheel, done
     frame.Text:SetText(string.format(Text("wheelKeyCapture"), wheel, Wheels.Label(wheel)))
     frame:Show()

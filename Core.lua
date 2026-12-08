@@ -1,7 +1,7 @@
 local name, Addon = ...
 -- Addon lifecycle: bootstrap, throttled refresh loop, game event routing, and /cgp slash commands.
 -- Diagnostics (taint scanning, trace ring buffer, blocked-action capture) live in Diagnostics.lua.
-Addon.version = "0.1.0-alpha.91"
+Addon.version = "0.1.0-alpha.92"
 Addon.tocVersion = C_AddOns.GetAddOnMetadata(name, "Version")
 
 local driver = CreateFrame("Frame")

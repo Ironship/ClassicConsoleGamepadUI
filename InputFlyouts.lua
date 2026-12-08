@@ -31,11 +31,53 @@ function Input:SyncKeyboardFlyouts()
     self.flyoutsDirty = false
 end
 
+function Input:SelectKbdFlyout(index)
+    local popup = self.kbdFlyout
+    if not popup or not popup:IsShown() or InCombatLockdown() then return end
+    local count = popup.count or 0
+    if count <= 0 then return end
+    index = ((index - 1) % count) + 1
+    popup.selected = index
+    local btn = popup.buttons[index]
+    if popup.selectBorder and btn then
+        popup.selectBorder:ClearAllPoints()
+        popup.selectBorder:SetPoint("TOPLEFT", btn, "TOPLEFT", -2, 2)
+        popup.selectBorder:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 2, -2)
+        popup.selectBorder:Show()
+    end
+    ClearOverrideBindings(popup)
+    if btn then
+        SetOverrideBindingClick(popup, true, "PAD1", btn:GetName(), "LeftButton")
+        if btn.spellID then
+            GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+            GameTooltip:SetSpellByID(btn.spellID)
+        end
+    end
+end
+
 function Input:HideKbdFlyout()
-    if self.kbdFlyout and not InCombatLockdown() and self.kbdFlyout:IsShown() then
-        self.kbdFlyout:Hide()
+    if self.kbdFlyout and not InCombatLockdown() then
+        ClearOverrideBindings(self.kbdFlyout)
+        if self.kbdFlyout:IsShown() then self.kbdFlyout:Hide() end
     end
     self.kbdFlyoutKey = nil
+end
+
+function Input:OnFlyoutPadButton(key)
+    local popup = self.kbdFlyout
+    if not popup or not popup:IsShown() or InCombatLockdown() then return false end
+    local cur = popup.selected or 1
+    if key == "PADDUP" or key == "PADDRIGHT" then
+        self:SelectKbdFlyout(cur + 1)
+        return true
+    elseif key == "PADDDOWN" or key == "PADDLEFT" then
+        self:SelectKbdFlyout(cur - 1)
+        return true
+    elseif key == "PAD2" then
+        self:HideKbdFlyout()
+        return true
+    end
+    return false
 end
 
 function Input:ToggleKbdFlyout(spec)
@@ -53,11 +95,13 @@ function Input:ToggleKbdFlyout(spec)
     local anchor = self.buttons[place] or Addon.Display.slots[place]
     if not anchor then return end
     if not self.kbdFlyout then
-        local popup = CreateFrame("Frame", "ClassicConsoleGamepadUIFlyout", UIParent, "BackdropTemplate")
+        local popup = CreateFrame("Frame", "ClassicConsoleGamepadUIFlyout", UIParent, "SecureHandlerStateTemplate,BackdropTemplate")
         popup:SetFrameStrata("DIALOG")
         popup:SetFrameLevel(20)
         popup:EnableMouse(true)
         popup:SetClampedToScreen(true)
+        popup:SetAttribute("_onstate-combat", [[if newstate == "combat" then self:ClearBindings(); self:Hide() end]])
+        RegisterStateDriver(popup, "combat", "[combat] combat; nocombat")
         popup:SetBackdrop({
             bgFile = Util.WHITE,
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -66,7 +110,17 @@ function Input:ToggleKbdFlyout(spec)
         })
         popup:SetBackdropColor(0.06, 0.06, 0.08, 0.92)
         popup:SetBackdropBorderColor(0.55, 0.45, 0.25, 0.95)
+        local border = CreateFrame("Frame", nil, popup, "BackdropTemplate")
+        border:EnableMouse(false)
+        border:SetFrameLevel(popup:GetFrameLevel() + 5)
+        if border.SetBackdrop then
+            border:SetBackdrop({ edgeFile = Util.WHITE, edgeSize = 2 })
+            border:SetBackdropBorderColor(1, 0.82, 0.2, 1)
+        end
+        border:Hide()
+        popup.selectBorder = border
         popup.buttons = {}
+        popup.padOwner = {}
         for i = 1, 12 do
             local btn = CreateFrame("Button", "ClassicConsoleGamepadUIFlyoutButton" .. i, popup, "SecureActionButtonTemplate")
             btn:SetSize(36, 36)
@@ -80,16 +134,30 @@ function Input:ToggleKbdFlyout(spec)
             hl:SetColorTexture(1, 1, 1, 0.25)
             btn:SetScript("PostClick", function() Input:HideKbdFlyout() end)
             btn:SetScript("OnEnter", function(s)
-                if s.spellID then
-                    GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
-                    GameTooltip:SetSpellByID(s.spellID)
-                end
+                if not InCombatLockdown() then Input:SelectKbdFlyout(i) end
             end)
             btn:SetScript("OnLeave", function(s)
                 if GameTooltip:GetOwner() == s then GameTooltip:Hide() end
             end)
             popup.buttons[i] = btn
         end
+        popup:EnableKeyboard(true)
+        popup:SetScript("OnKeyDown", function(f, key)
+            local handled = key == "ESCAPE"
+            if handled then Input:HideKbdFlyout() end
+            if not InCombatLockdown() and f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(not handled) end
+        end)
+        popup:SetScript("OnHide", function(f)
+            if not InCombatLockdown() then
+                ClearOverrideBindings(f)
+                if f.EnableGamePadButton then f:EnableGamePadButton(false) end
+            end
+            if f.selectBorder then f.selectBorder:Hide() end
+            local owner = GameTooltip:GetOwner()
+            if owner and owner:GetParent() == f then GameTooltip:Hide() end
+            Input.kbdFlyoutKey = nil
+            if not InCombatLockdown() then Input:SyncPadBindings() end
+        end)
         popup:RegisterEvent("PLAYER_REGEN_DISABLED")
         popup:SetScript("OnEvent", function() Input:HideKbdFlyout() end)
         self.kbdFlyout = popup
@@ -97,6 +165,7 @@ function Input:ToggleKbdFlyout(spec)
     local popup = self.kbdFlyout
     local count = math.min(#spells, #popup.buttons)
     local size, gap, pad = 36, 4, 6
+    popup.count = count
     popup:SetSize(size + pad * 2, count * size + (count - 1) * gap + pad * 2)
     popup:ClearAllPoints()
     popup:SetPoint("BOTTOM", anchor, "TOP", 0, 6)
@@ -118,6 +187,9 @@ function Input:ToggleKbdFlyout(spec)
     end
     self.kbdFlyoutKey = spec
     popup:Show()
+    Util.EnablePadInput(popup, popup.padOwner, function(_, key) return Input:OnFlyoutPadButton(key) end)
+    self:SelectKbdFlyout(1)
+    self:SyncPadBindings()
 end
 
 -- ---------------------------------------------------------------------------------------------

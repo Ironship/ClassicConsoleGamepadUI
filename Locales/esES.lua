@@ -376,5 +376,10 @@ Addon.Locales.Register("esES", "Español", {
     wheelPickupMacro = "Recoger macro",
     wheelEmpty = "Casilla vacía",
     wheelNotHere = "Eso no se puede poner en una rueda.",
+    compactBothCD = "Mostrar reutilizaciones activas de LT+RT",
+    compactBothCDTip = "En modo compacto las casillas LT+RT se ocultan hasta mantener ambos gatillos. Con esta opción, las facultades de LT+RT en reutilización aparecen en una pequeña franja sobre las barras y desaparecen al estar listas.",
+    bindPadBlocked = "Aquí no se pueden asignar botones de mando (usa los ajustes de la barra de acción de mando del juego).",
+    wheelDynamicConfirm = "Las ruedas dinámicas sobrescribirán %d acción(es) en la(s) barra(s) %s. Haz clic de nuevo en 4 segundos para confirmar.",
+    keyRingBlocked = "El llavero está desactivado en la barra clásica en modo mando por un error del cliente. Abre tus bolsas para acceder a las llaves.",
     wheelCombat = "Las ruedas se pueden cambiar después del combate.",
 })

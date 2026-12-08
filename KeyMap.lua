@@ -154,8 +154,8 @@ function KeyMap:Rows()
     local compact = Addon.db.compact
     local rows = {
         { name = "keymapRowMain", first = 1, last = compact and 10 or 12 },
-        { name = "keymapRowLeft", first = 13, last = compact and 20 or 24 },
-        { name = "keymapRowRight", first = 25, last = compact and 32 or 36 },
+        { name = "keymapRowLeft", first = 13, last = 24 },
+        { name = "keymapRowRight", first = 25, last = 36 },
     }
     for _, row in ipairs(rows) do
         row.slots = {}

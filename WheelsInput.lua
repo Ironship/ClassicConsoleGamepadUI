@@ -69,10 +69,11 @@ function Wheels:SyncStickConfig()
 end
 
 -- Furthest-pushed active stick: length, x, y.
+-- Hold-mode Wheel 5 (L3 + X) allows Left Stick too so the thumb holding L3 can aim while right thumb holds X.
 function Wheels:Stick()
     local ok, state = pcall(C_GamePad.GetDeviceMappedState)
     local best, bx, by = 0, 0, 0
-    local camOnly = self:CameraOnly()
+    local camOnly = self:CameraOnly() and not (not Addon.db.wheelToggle and self.opened == 5)
     if ok and type(state) == "table" and type(state.sticks) == "table" then
         for _, index in ipairs(camOnly and { self.stickCamera or 2 } or { self.stickMove or 1, self.stickCamera or 2 }) do
             local stick = state.sticks[index]
@@ -154,8 +155,9 @@ local FACE_CLICK = [[
     local x, y, best = 0, 0, 0
     local state = GetGamePadState()
     if state and state.sticks then
+        local camOnly = control:GetAttribute("camonly") and not (not toggle and wheel == 5)
         for k = 1, 2 do
-            local index = (k == 2 or not control:GetAttribute("camonly")) and control:GetAttribute(k == 1 and "stickmove" or "stickcamera")
+            local index = (k == 2 or not camOnly) and control:GetAttribute(k == 1 and "stickmove" or "stickcamera")
             local stick = index and state.sticks[index]
             if stick and stick.len and stick.len > best then best, x, y = stick.len, stick.x, stick.y end
         end
@@ -319,6 +321,7 @@ function Wheels:Create()
     layer:SetPoint("CENTER")
     layer:Hide()
     self.layer, self.mods, self.faces = layer, {}, {}
+    if Addon.Input and Addon.Input.RegisterWheelLayer then Addon.Input:RegisterWheelLayer(layer) end
     layer:SetAttribute("_onshow", LAYER_SHOW)
     layer:SetAttribute("_onhide", LAYER_HIDE)
     layer:SetAttribute("openbind", OPEN_BIND)

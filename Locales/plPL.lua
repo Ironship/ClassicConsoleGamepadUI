@@ -379,5 +379,10 @@ Addon.Locales.Register("plPL", "Polski", {
     btnStart = "Start",
     btnShow = "Pokaż",
     btnReset = "Resetuj",
+    compactBothCD = "Pokazuj aktywne cooldowny LT+RT",
+    compactBothCDTip = "W trybie kompaktowym pola LT+RT są ukryte, dopóki nie trzymasz obu spustów. Z tą opcją zdolności z LT+RT będące na cooldownie pokazują się na małym pasku nad paskami akcji i znikają, gdy będą gotowe.",
+    bindPadBlocked = "Przycisków pada nie można tu przypisać (użyj ustawień paska akcji pada w grze).",
+    wheelDynamicConfirm = "Koła dynamiczne nadpiszą %d zapisanych akcji na paskach %s. Kliknij ponownie w ciągu 4 s, aby potwierdzić.",
+    keyRingBlocked = "Kółko na klucze jest wyłączone na klasycznym pasku w trybie pada przez błąd klienta gry. Otwórz torby, aby uzyskać dostęp do kluczy.",
     keyboardShow = "Pokaż klawiaturę",
 })

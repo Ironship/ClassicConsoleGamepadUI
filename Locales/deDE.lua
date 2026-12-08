@@ -376,5 +376,10 @@ Addon.Locales.Register("deDE", "Deutsch", {
     wheelPickupMacro = "Makro aufnehmen",
     wheelEmpty = "Leerer Platz",
     wheelNotHere = "Das kann nicht auf ein Rad gelegt werden.",
+    compactBothCD = "Aktive LT+RT-Abklingzeiten anzeigen",
+    compactBothCDTip = "Im Kompaktmodus sind die LT+RT-Plätze verborgen, bis beide Trigger gehalten werden. Ist diese Option aktiv, erscheinen abklingende LT+RT-Fähigkeiten in einer kleinen Leiste über den Aktionsleisten und verschwinden, sobald sie bereit sind.",
+    bindPadBlocked = "Gamepad-Tasten können hier nicht zugewiesen werden (nutzt stattdessen die Gamepad-Aktionsleisteneinstellungen des Spiels).",
+    wheelDynamicConfirm = "%d vorhandene Aktion(en) auf Leiste(n) %s werden von dynamischen Rädern überschrieben. Zum Bestätigen innerhalb von 4 Sekunden erneut klicken.",
+    keyRingBlocked = "Der Schlüsselbund ist auf der klassischen Leiste im Gamepad-Modus wegen eines Client-Fehlers deaktiviert. Öffnet die Taschen für Eure Schlüssel.",
     wheelCombat = "Die Räder können nach dem Kampf geändert werden.",
 })

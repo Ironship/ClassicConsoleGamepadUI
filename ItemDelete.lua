@@ -111,9 +111,26 @@ function ItemDelete:HideRepeatedPrompt(dialog)
     confirm:SetAlpha(0)
 end
 
+function ItemDelete:ActiveDialog()
+    local list = self.dialogs
+    if not list then return end
+    local fallback
+    for i = #list, 1, -1 do
+        local dialog = list[i]
+        if not dialog or not dialog:IsShown() or not deleteDialogs[dialog.which] then
+            table.remove(list, i)
+        elseif dialog.gamepadFocused then
+            return dialog
+        elseif not fallback then
+            fallback = dialog
+        end
+    end
+    return fallback
+end
+
 function ItemDelete:Refresh()
     if InCombatLockdown() then return end
-    local dialog = self.dialog
+    local dialog = self:ActiveDialog()
     local wanted = Addon.db.easyDelete and Addon:IsGamepadMode() and not Addon.conflict
         and dialog and dialog:IsShown() and dialog.gamepadFocused
         and deleteDialogs[dialog.which] and dialog.dialogInfo and dialog.dialogInfo.requiresConfirmation
@@ -154,21 +171,31 @@ function ItemDelete:Refresh()
 end
 
 function ItemDelete:Observe()
+    self.dialogs = {}
     EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus", function()
-        if not self.dialog then return end
+        if #self.dialogs == 0 then return end
         self.dirty = true
         Addon:QueueRefresh(true)
     end, self)
     PopupEventManager:RegisterCallback("PopupOpened", function(_, dialog)
         if deleteDialogs[dialog.which] then
-            self.dialog = dialog
+            for i = #self.dialogs, 1, -1 do
+                if self.dialogs[i] == dialog then table.remove(self.dialogs, i) end
+            end
+            self.dialogs[#self.dialogs + 1] = dialog
             self:Refresh()
             Addon:QueueRefresh(true)
         end
     end, self)
     PopupEventManager:RegisterCallback("PopupClosed", function(_, dialog)
-        if self.dialog == dialog then
-            self.dialog = nil
+        local removed = false
+        for i = #self.dialogs, 1, -1 do
+            if self.dialogs[i] == dialog then
+                table.remove(self.dialogs, i)
+                removed = true
+            end
+        end
+        if removed then
             self:Refresh()
             Addon:QueueRefresh(true)
         end

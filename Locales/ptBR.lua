@@ -376,5 +376,10 @@ Addon.Locales.Register("ptBR", "Português", {
     wheelPickupMacro = "Pegar macro",
     wheelEmpty = "Espaço vazio",
     wheelNotHere = "Isso não pode ser colocado em uma roda.",
+    compactBothCD = "Mostrar recargas ativas de LT+RT",
+    compactBothCDTip = "No modo compacto os espaços LT+RT ficam ocultos até segurar ambos os gatilhos. Com esta opção, habilidades LT+RT em recarga aparecem em uma pequena faixa acima das barras e somem quando prontas.",
+    bindPadBlocked = "Botões do controle não podem ser atribuídos aqui (use as configurações da barra de ação de controle do jogo).",
+    wheelDynamicConfirm = "%d ação(ões) existente(s) na(s) barra(s) %s serão sobrescritas pelas rodas dinâmicas. Clique novamente em até 4 segundos para confirmar.",
+    keyRingBlocked = "O chaveiro fica desativado na barra clássica no modo controle devido a um erro do cliente. Abra suas bolsas para acessar as chaves.",
     wheelCombat = "As rodas podem ser alteradas após o combate.",
 })

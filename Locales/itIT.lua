@@ -376,5 +376,10 @@ Addon.Locales.Register("itIT", "Italiano", {
     wheelPickupMacro = "Prendi macro",
     wheelEmpty = "Slot vuoto",
     wheelNotHere = "Questo non può essere messo su una ruota.",
+    compactBothCD = "Mostra recuperi attivi di LT+RT",
+    compactBothCDTip = "In modalità compatta gli slot LT+RT sono nascosti finché non tieni premuti entrambi i grilletti. Con questa opzione, le abilità LT+RT in recupero compaiono in una piccola striscia sopra le barre e scompaiono quando sono pronte.",
+    bindPadBlocked = "I pulsanti del gamepad non possono essere assegnati qui (usa invece le impostazioni della barra azioni gamepad del gioco).",
+    wheelDynamicConfirm = "%d azione/i esistente/i sulla/e barra/e %s verranno sovrascritte dalle ruote dinamiche. Clicca di nuovo entro 4 secondi per confermare.",
+    keyRingBlocked = "Il portachiavi è disattivato sulla barra classica in modalità gamepad a causa di un bug del client. Apri le borse per accedere alle chiavi.",
     wheelCombat = "Le ruote possono essere modificate dopo il combattimento.",
 })

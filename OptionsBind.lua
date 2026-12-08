@@ -152,6 +152,10 @@ function Options:HandleBindInput(key)
         self:UpdateBindNotice((ok and assigned) and text.bindCleared or text.bindFail)
         return true
     end
+    if Util.IsPadKey(key) then
+        self:UpdateBindNotice(text.bindPadBlocked or text.bindFail)
+        return true
+    end
     local chord = Util.CaptureChord(key)
     if not chord then return true end
     local ok, assigned = pcall(self.WriteBinding, self, action, chord, false)

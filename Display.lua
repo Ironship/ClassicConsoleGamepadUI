@@ -313,6 +313,19 @@ function Display:Create()
         self.slots[36 + i] = CreateSlot(root, self.slots[12 + i].template)
         self.slots[36 + i]:EnableMouse(false)
     end
+    local badge = CreateFrame("Frame", nil, self.slots[37])
+    badge:SetSize(28, 18)
+    badge:SetPoint("LEFT", self.slots[37], "RIGHT", 4, 0)
+    badge:SetFrameLevel(self.slots[37]:GetFrameLevel() + 4)
+    local bg = badge:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.06, 0.06, 0.08, 0.85)
+    local label = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("CENTER", 0, 0)
+    label:SetTextColor(1, 0.82, 0.25)
+    badge.Label = label
+    badge:Hide()
+    self.pageBadge = badge
     self.art = {}
     local caps = MainActionBar.EndCaps
     for _, source in ipairs({ MainActionBar.BorderArt, caps.LeftEndCap.Texture, caps.RightEndCap.Texture }) do
@@ -384,7 +397,10 @@ function Display:HookSource(source, bar)
             if cooldown[method] then
                 hooksecurefunc(cooldown, method, function(_, ...)
                     local slot = self.slotBySource and self.slotBySource[source]
-                    if not slot then return end
+                    if not slot then
+                        if self.bothCDHooked and self.bothCDHooked[source] then Addon:QueueRefresh() end
+                        return
+                    end
                     if not AllReadable(...) then
                         self:MirrorCooldown(slot, source, bar)
                         return
@@ -744,11 +760,7 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
             and C_ActionBar and C_ActionBar.IsUsableAction then
             local isFlyout = slot.keyboardSlot and actionFlyout or false
             if not isFlyout then
-                local outOfRange = false
-                if slot.keyboardSlot and C_ActionBar.IsActionInRange then
-                    local inRange = C_ActionBar.IsActionInRange(action)
-                    if Readable(inRange) and inRange == false then outOfRange = true end
-                end
+                local outOfRange = Util.ActionOutOfRange(action)
                 if outOfRange and slot.Key and slot.Key.SetTextColor and slot._cgpKeyColor ~= 2 then
                     slot._cgpKeyColor = 2
                     slot.Key:SetTextColor(1, 0.2, 0.2)
@@ -933,7 +945,7 @@ function Display:Update(unit)
     end
     local activeBar = unit:GetActiveBar()
     local standard = wipe(updateStandard)
-    if Addon.db.padKeyboard == true and not self.barEditing and page == 1 then
+    if not self.barEditing and Addon.Input:ShowsKeyboardBar(page) then
         if base.topBar then standard[base.topBar] = true end
         if base.leftBar then standard[base.leftBar] = true end
         if base.rightBar then standard[base.rightBar] = true end
@@ -1026,6 +1038,118 @@ function Display:Update(unit)
     end
     for i = 1, 36 do
         if self.slots[i] then self:PlacePrompt(self.slots[i]) end
+    end
+    if self.pageBadge then
+        local showPage = type(page) == "number" and page > 1
+        if showPage then
+            if self._cgpPageNum ~= page then
+                self._cgpPageNum = page
+                self.pageBadge.Label:SetText("P" .. page)
+            end
+            if not self.pageBadge:IsShown() then self.pageBadge:Show() end
+        elseif self.pageBadge:IsShown() then
+            self.pageBadge:Hide()
+        end
+    end
+    self:UpdateCompactBothCD(selected, KeyboardButton, compact, mainIndex)
+end
+
+local function BothCooldownInfo(bar, action, now)
+    if not Readable(action) or type(action) ~= "number" or action <= 0 then return end
+    if bar and bar.isGamepadPossessBar then
+        local start, duration, enable = GetPetActionCooldown(action)
+        if Readable(start) and Readable(duration) and Readable(enable)
+            and enable and enable ~= 0 and duration > 1.5 and (start + duration) > now then
+            local _, tex = GetPetActionInfo(action)
+            return tex, start, duration
+        end
+        return
+    end
+    if not (C_ActionBar and C_ActionBar.HasAction and C_ActionBar.HasAction(action)) then return end
+    local ok, info = pcall(C_ActionBar.GetActionCooldown, action)
+    if not (ok and type(info) == "table") then return end
+    local disabled = Readable(info.isEnabled) and info.isEnabled == false
+    local onGCD = Readable(info.isOnGCD) and info.isOnGCD == true
+    if Readable(info.startTime) and Readable(info.duration) and info.duration > 1.5
+        and not disabled and not onGCD and (info.startTime + info.duration) > now then
+        return GetActionTexture(action), info.startTime, info.duration
+    end
+end
+
+function Display:UpdateCompactBothCD(selected, keyboardButton, compact, mainIndex)
+    if self.bothCDHooked then wipe(self.bothCDHooked) else self.bothCDHooked = {} end
+    local bar = selected and selected[4]
+    if not (compact and Addon.db.compactBothCD ~= false and mainIndex ~= 4 and bar and not self.barEditing) then
+        if self.bothCD and self.bothCD:IsShown() then self.bothCD:Hide() end
+        return
+    end
+    local anchor = self.slots and self.slots[20]
+    if not anchor then return end
+    if not self.bothCD then
+        local strip = CreateFrame("Frame", nil, anchor)
+        strip:SetPoint("BOTTOM", anchor, "TOPRIGHT", 0, 6)
+        strip:SetHeight(24)
+        strip:SetFrameLevel(anchor:GetFrameLevel() + 4)
+        strip:EnableMouse(false)
+        strip.items = {}
+        for i = 1, 8 do
+            local item = CreateFrame("Frame", nil, strip)
+            item:SetSize(24, 24)
+            item:EnableMouse(false)
+            item.Icon = item:CreateTexture(nil, "ARTWORK")
+            item.Icon:SetAllPoints()
+            item.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            local border = item:CreateTexture(nil, "BACKGROUND")
+            border:SetPoint("TOPLEFT", -1, 1)
+            border:SetPoint("BOTTOMRIGHT", 1, -1)
+            border:SetColorTexture(0.75, 0.52, 0.95, 0.85)
+            item.Cooldown = CreateFrame("Cooldown", nil, item, "CooldownFrameTemplate")
+            item.Cooldown:SetAllPoints()
+            item.Cooldown:SetDrawEdge(false)
+            item.Cooldown:SetHideCountdownNumbers(false)
+            item.Cooldown:SetScript("OnCooldownDone", function() Addon:QueueRefresh() end)
+            item:Hide()
+            strip.items[i] = item
+        end
+        self.bothCD = strip
+    end
+    local strip, now, shown = self.bothCD, GetTime(), 0
+    for native = 1, 8 do
+        local keyboard = keyboardButton(bar, 4, native)
+        local source = keyboard or (bar.actionButtons and bar.actionButtons[native])
+        if source then
+            self.bothCDHooked[source] = true
+            self:HookSource(source, keyboard and nil or bar)
+        end
+        local action
+        if keyboard then
+            action = keyboard.action or (keyboard.GetID and keyboard:GetID())
+        elseif source and source.GetID then
+            action = source:GetID()
+        end
+        local tex, start, duration = BothCooldownInfo(keyboard and nil or bar, action, now)
+        if tex then
+            shown = shown + 1
+            local item = strip.items[shown]
+            if item._cgpTex ~= tex then item._cgpTex = tex; item.Icon:SetTexture(tex) end
+            if item._cgpStart ~= start or item._cgpDur ~= duration then
+                item._cgpStart, item._cgpDur = start, duration
+                item.Cooldown:SetCooldown(start, duration)
+            end
+            item:ClearAllPoints()
+            item:SetPoint("LEFT", strip, "LEFT", (shown - 1) * 26, 0)
+            if not item:IsShown() then item:Show() end
+        end
+    end
+    for i = shown + 1, 8 do
+        local item = strip.items[i]
+        if item:IsShown() then item:Hide() end
+    end
+    if shown == 0 then
+        if strip:IsShown() then strip:Hide() end
+    else
+        strip:SetWidth(shown * 26 - 2)
+        if not strip:IsShown() then strip:Show() end
     end
 end
 

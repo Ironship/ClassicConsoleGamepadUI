@@ -37,8 +37,17 @@ local SETTING = { food = "wheelDynFood", use = "wheelDynUse", prof = "wheelDynPr
 -- Item class and subclass numbers of the game (Consumable 0 with the subclasses below; Quest 12; Miscellaneous 15).
 local CONSUMABLE, QUEST, MISC = 0, 12, 15
 local FOOD_DRINK = 5
--- Order of the consumables in the "use" wheel: potions first, the rest after.
-local USE_RANK = { [1] = 1, [2] = 2, [3] = 3, [4] = 4, [7] = 5, [6] = 6, [8] = 7, [0] = 8 }
+local HEARTHSTONE_ID = 6948
+local HEARTHSTONE_SPELL = 8690
+local TRINKET_SLOTS = { 13, 14 }
+-- Classic/Forever drink spell IDs (language-independent food vs water split for mana users).
+local DRINK_SPELLS = {
+    [430] = true, [431] = true, [432] = true, [1133] = true, [1135] = true, [1137] = true,
+    [22734] = true, [24355] = true, [25696] = true, [26261] = true, [26402] = true, [26473] = true,
+    [26475] = true, [27089] = true, [29007] = true, [34291] = true, [43182] = true, [43183] = true,
+}
+-- Order of the consumables in the "use" wheel: trinkets (0), potions (1), quest items (2), bandages/hearthstone (3), rest after.
+local USE_RANK = { [1] = 1, [7] = 3, [2] = 4, [3] = 5, [4] = 6, [6] = 7, [8] = 8, [0] = 9 }
 
 local function Text(key) return Addon.L[key] end
 
@@ -47,7 +56,9 @@ function Dynamic.Classify(classID, subClassID, hasSpell)
     if classID == CONSUMABLE then
         if subClassID == FOOD_DRINK then return "food", 0 end
         return "use", USE_RANK[subClassID] or 9
-    elseif (classID == QUEST or classID == MISC) and hasSpell then
+    elseif classID == QUEST and hasSpell then
+        return "use", 2
+    elseif classID == MISC and hasSpell then
         return "use", 10
     end
 end
@@ -104,18 +115,48 @@ local function Info(itemID)
     if ok and type(classID) == "number" then return classID, subClassID or 0 end
 end
 
-local function MinLevel(itemID)
+local function ItemLevelInfo(itemID)
     local get = C_Item and C_Item.GetItemInfo or GetItemInfo
-    if type(get) ~= "function" then return 0 end
-    local ok, _, _, _, _, minLevel = pcall(get, itemID)
-    return ok and type(minLevel) == "number" and minLevel or 0
+    if type(get) ~= "function" then return 0, true end
+    local ok, name, _, _, _, minLevel = pcall(get, itemID)
+    if not ok or name == nil then
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+        return 0, false
+    end
+    return type(minLevel) == "number" and minLevel or 0, true
 end
 
-local function HasSpell(itemID)
+local function ItemSpell(itemID)
     local get = C_Item and C_Item.GetItemSpell or GetItemSpell
-    if type(get) ~= "function" then return false end
+    if type(get) ~= "function" then return nil, nil end
     local ok, name, id = pcall(get, itemID)
-    return ok and (name ~= nil or id ~= nil)
+    if ok and (name ~= nil or id ~= nil) then return name, type(id) == "number" and id or nil end
+    return nil, nil
+end
+
+local function PlayerHasMana()
+    if type(UnitPowerMax) == "function" then
+        local ok, maxMana = pcall(UnitPowerMax, "player", 0)
+        if ok and type(maxMana) == "number" and maxMana > 0 then return true end
+    end
+    if type(UnitPowerType) == "function" then
+        local ok, pType = pcall(UnitPowerType, "player")
+        if ok and pType == 0 then return true end
+    end
+    return false
+end
+
+local function EquippedUsableTrinkets()
+    local found = {}
+    if type(GetInventoryItemID) ~= "function" then return found end
+    for _, slot in ipairs(TRINKET_SLOTS) do
+        local ok, itemID = pcall(GetInventoryItemID, "player", slot)
+        if ok and type(itemID) == "number" then
+            local spellName, spellID = ItemSpell(itemID)
+            if spellName or spellID then found[#found + 1] = itemID end
+        end
+    end
+    return found
 end
 
 -- The distinct items of the bags: [itemID] = how many.
@@ -137,25 +178,86 @@ local function BagItems()
     return items, ready
 end
 
--- The items of one kind of wheel, best first: { "item:118", ... }.
-local function WantedItems(category)
-    local items = BagItems()
-    local entries = {}
-    for itemID, count in pairs(items) do
-        local classID, subClassID = Info(itemID)
-        if classID then
-            local kind, rank = Dynamic.Classify(classID, subClassID, (classID == QUEST or classID == MISC) and HasSpell(itemID) or false)
-            if kind == category then
-                entries[#entries + 1] = { key = "item:" .. itemID, id = itemID, rank = rank, level = MinLevel(itemID), count = count }
-            end
-        end
-    end
+local function SortEntries(entries)
     table.sort(entries, function(a, b)
         if a.rank ~= b.rank then return a.rank < b.rank end
         if a.level ~= b.level then return a.level > b.level end
         if a.count ~= b.count then return a.count > b.count end
         return a.id < b.id
     end)
+end
+
+-- Interleaves food and drink for mana classes so up to half the wheel is reserved for each without wasting slots.
+local function MergeFoodAndDrink(entries)
+    local hasMana = PlayerHasMana()
+    local foods, drinks = {}, {}
+    for _, entry in ipairs(entries) do
+        if entry.isDrink then
+            entry.rank = hasMana and 0 or 1
+            drinks[#drinks + 1] = entry
+        else
+            foods[#foods + 1] = entry
+        end
+    end
+    SortEntries(foods)
+    SortEntries(drinks)
+    if not hasMana or #drinks == 0 or #foods == 0 then
+        SortEntries(entries)
+        local keys = {}
+        for i, e in ipairs(entries) do keys[i] = e.key end
+        return keys
+    end
+    local keys = {}
+    local half = math.floor(CAPACITY / 2)
+    local fMax = math.min(#foods, math.max(half, CAPACITY - #drinks))
+    local dMax = math.min(#drinks, CAPACITY - fMax)
+    for i = 1, fMax do keys[#keys + 1] = foods[i].key end
+    for i = 1, dMax do keys[#keys + 1] = drinks[i].key end
+    for i = fMax + 1, #foods do keys[#keys + 1] = foods[i].key end
+    for i = dMax + 1, #drinks do keys[#keys + 1] = drinks[i].key end
+    return keys
+end
+
+-- The items of one kind of wheel, best first: { "item:118", ... }.
+local function WantedItems(category)
+    local items = BagItems()
+    local playerLevel = type(UnitLevel) == "function" and (tonumber(UnitLevel("player")) or 0) or 0
+    local entries, seen = {}, {}
+    if category == "use" then
+        for _, itemID in ipairs(EquippedUsableTrinkets()) do
+            if not seen[itemID] then
+                seen[itemID] = true
+                entries[#entries + 1] = { key = "item:" .. itemID, id = itemID, rank = 0, level = 999, count = 1 }
+            end
+        end
+    end
+    for itemID, count in pairs(items) do
+        if not seen[itemID] then
+            local classID, subClassID = Info(itemID)
+            if classID then
+                local spellName, spellID
+                if classID == QUEST or classID == MISC or (classID == CONSUMABLE and subClassID == FOOD_DRINK) then
+                    spellName, spellID = ItemSpell(itemID)
+                end
+                local hasSpell = spellName ~= nil or spellID ~= nil
+                local kind, rank = Dynamic.Classify(classID, subClassID, hasSpell)
+                if kind == category then
+                    local minLevel, cached = ItemLevelInfo(itemID)
+                    if not (cached and playerLevel > 0 and minLevel > playerLevel) then
+                        if category == "use" and (itemID == HEARTHSTONE_ID or spellID == HEARTHSTONE_SPELL) then
+                            rank = 3
+                        end
+                        entries[#entries + 1] = {
+                            key = "item:" .. itemID, id = itemID, rank = rank, level = minLevel, count = count,
+                            isDrink = category == "food" and spellID ~= nil and DRINK_SPELLS[spellID] == true or false,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    if category == "food" then return MergeFoodAndDrink(entries) end
+    SortEntries(entries)
     local keys = {}
     for i, entry in ipairs(entries) do keys[i] = entry.key end
     return keys
@@ -502,6 +604,9 @@ function Dynamic:Run(report)
     self.stats.runs = self.stats.runs + 1
     local budget, lines, more = MAX_WRITES, {}, false
     local items, ready = BagItems()
+    for _, itemID in ipairs(EquippedUsableTrinkets()) do
+        items[itemID] = (items[itemID] or 0) + 1
+    end
     local rejectedStore = self:RejectedStore()
     if ready then
         for key in pairs(rejectedStore) do
@@ -607,16 +712,42 @@ function Dynamic:Report()
     for _, line in ipairs(lines) do Addon:Print("dynamic " .. line) end
 end
 
+-- Counts filled action slots on wheels that turning wheelDynamic on would overwrite (bars 4-8; excludes pet).
+function Dynamic:ManualSlotsOnTargets()
+    local db = Addon.db
+    if not db or not Addon.Wheels then return 0, "" end
+    local count, bars, seen = 0, {}, {}
+    for _, category in ipairs({ "food", "use", "prof" }) do
+        local wheel = db[SETTING[category]]
+        if type(wheel) == "number" and wheel >= 1 and wheel <= WHEELS and not seen[wheel] then
+            seen[wheel] = true
+            local wheelCount = 0
+            for slot = 1, CAPACITY do
+                if Addon.Wheels.Filled(Addon.Wheels.ActionOf(wheel, slot)) then
+                    wheelCount = wheelCount + 1
+                end
+            end
+            if wheelCount > 0 then
+                count = count + wheelCount
+                bars[#bars + 1] = tostring(wheel + 3)
+            end
+        end
+    end
+    return count, table.concat(bars, ", ")
+end
+
 function Dynamic:Observe()
     if self.frame then return end
     local frame = CreateFrame("Frame")
     self.frame = frame
     for _, event in ipairs({ "BAG_UPDATE_DELAYED", "SPELLS_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED",
-        "CURSOR_CHANGED", "ITEM_DATA_LOAD_RESULT", "PLAYER_ENTERING_WORLD", "PET_BAR_UPDATE", "UNIT_PET", "PET_UI_UPDATE" }) do
+        "CURSOR_CHANGED", "ITEM_DATA_LOAD_RESULT", "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED",
+        "PLAYER_LEVEL_UP", "PET_BAR_UPDATE", "UNIT_PET", "PET_UI_UPDATE" }) do
         pcall(frame.RegisterEvent, frame, event)
     end
-    frame:SetScript("OnEvent", function(_, event, unit)
-        if event == "UNIT_PET" and unit ~= "player" then return end
+    frame:SetScript("OnEvent", function(_, event, arg1)
+        if event == "UNIT_PET" and arg1 ~= "player" then return end
+        if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 ~= 13 and arg1 ~= 14 then return end
         -- The cursor is only interesting when a run was held back by it.
         if event == "CURSOR_CHANGED" and not (self.dirty and GetCursorInfo() == nil) then return end
         self:Request(event == "PLAYER_ENTERING_WORLD" and 3 or nil)

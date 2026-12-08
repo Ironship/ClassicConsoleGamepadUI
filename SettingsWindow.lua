@@ -183,7 +183,7 @@ local function Tabs()
     return {
         { id = "bars", label = Text("tabBars"), master = true, items = {
             { "header", "secLayout", "secLayoutNote" },
-            { "control", "compact" }, { "control", "groupBoth" }, { "control", "crossFirst" },
+            { "control", "compact" }, { "control", "compactBothCD" }, { "control", "groupBoth" }, { "control", "crossFirst" },
             { "control", "barScale" }, { "control", "contextGap" },
             { "header", "secGryphons", "secGryphonsNote" },
             { "control", "showLeftCap" }, { "control", "showRightCap" },
@@ -381,8 +381,29 @@ local function Check(page, y, info)
     local tip = Text(info.tip or (key .. "Tip"))
     AddHelp(box, Text(key), tip)
     AddHelp(row, Text(key), tip)
+    local armed
     box:SetScript("OnClick", function(self)
-        Addon.db[key] = self:GetChecked() and true or false
+        local checked = self:GetChecked() and true or false
+        if key == "wheelDynamic" and checked and not Addon.db[key] and Addon.Dynamic and Addon.Dynamic.ManualSlotsOnTargets then
+            local occupied, bars = Addon.Dynamic:ManualSlotsOnTargets()
+            local now = GetTime()
+            if occupied > 0 and not (armed and now - armed < 4) then
+                armed = now
+                self:SetChecked(false)
+                label:SetText(Text("confirmAgain"))
+                Addon:Print(string.format(Text("wheelDynamicConfirm"), occupied, bars))
+                C_Timer.After(4, function()
+                    if armed == now then
+                        armed = nil
+                        label:SetText(Text(key))
+                    end
+                end)
+                return
+            end
+            armed = nil
+            label:SetText(Text(key))
+        end
+        Addon.db[key] = checked
         Changed(key)
         page.Refresh()
     end)

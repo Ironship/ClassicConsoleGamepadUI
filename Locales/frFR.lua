@@ -376,5 +376,10 @@ Addon.Locales.Register("frFR", "Français", {
     wheelPickupMacro = "Prendre la macro",
     wheelEmpty = "Emplacement vide",
     wheelNotHere = "Impossible de placer ceci sur une roue.",
+    compactBothCD = "Afficher les temps de recharge actifs de LT+RT",
+    compactBothCDTip = "En mode compact, les emplacements LT+RT sont masqués tant que les deux gâchettes ne sont pas maintenues. Avec cette option, les techniques LT+RT en recharge apparaissent dans une petite bande au-dessus des barres puis disparaissent une fois prêtes.",
+    bindPadBlocked = "Impossible d'assigner un bouton de manette ici (utilisez plutôt les réglages de barre d'action manette du jeu).",
+    wheelDynamicConfirm = "%d action(s) existante(s) sur la/les barre(s) %s seront remplacées par les roues dynamiques. Cliquez à nouveau dans les 4 secondes pour confirmer.",
+    keyRingBlocked = "Le trousseau de clés est désactivé sur la barre classique en mode manette à cause d'un bug du client. Ouvrez vos sacs pour accéder aux clés.",
     wheelCombat = "Les roues peuvent être modifiées après le combat.",
 })

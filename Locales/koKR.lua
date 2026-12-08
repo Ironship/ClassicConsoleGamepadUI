@@ -379,5 +379,10 @@ Addon.Locales.Register("koKR", "한국어 (Korean)", {
     wheelPickupMacro = "매크로 집기",
     wheelEmpty = "빈 칸",
     wheelNotHere = "이 항목은 휠에 놓을 수 없습니다.",
+    compactBothCD = "활성 LT+RT 재사용 대기시간 표시",
+    compactBothCDTip = "컴팩트 모드에서는 두 트리거를 함께 누르기 전까지 LT+RT 칸이 숨겨집니다. 이 옵션을 켜면 재사용 대기 중인 LT+RT 기술이 바 위 작은 줄에 표시되고 준비되면 사라집니다.",
+    bindPadBlocked = "게임패드 버튼은 여기에 지정할 수 없습니다 (게임의 게임패드 행동 단축바 설정을 사용하세요).",
+    wheelDynamicConfirm = "기존 동작 %d개(바 %s)가 동적 휠로 덮어쓰여집니다. 확인하려면 4초 안에 다시 클릭하세요.",
+    keyRingBlocked = "클라이언트 오류로 인해 게임패드 모드의 클래식 바에서는 열쇠고리가 비활성화되어 있습니다. 열쇠는 가방을 열어 확인하세요.",
     wheelCombat = "휠은 전투가 끝난 뒤에 바꿀 수 있습니다.",
 })
