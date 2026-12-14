@@ -768,8 +768,7 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
                 local usable, lacking = C_ActionBar.IsUsableAction(action)
                 if Readable(usable) and Readable(lacking) then
                     if usable == true then
-                        local keyShown = slot.Key and Addon.db.showKeyboardHints and slot.Key.GetText and (slot.Key:GetText() or "") ~= ""
-                        if outOfRange and not keyShown then
+                        if outOfRange then
                             SetCachedVertexColor(slot.Icon, 1, 0.35, 0.35)
                         elseif slot.keyboardSlot or not source.icon.GetVertexColor then
                             SetCachedVertexColor(slot.Icon, 1, 1, 1)

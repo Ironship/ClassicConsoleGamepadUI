@@ -62,11 +62,12 @@ function Util.ActionCount(action)
 end
 
 function Util.ActionOutOfRange(action)
-    if type(action) ~= "number" or action <= 0 or not (C_ActionBar and C_ActionBar.IsActionInRange) then
-        return false
-    end
-    local ok, inRange = pcall(C_ActionBar.IsActionInRange, action)
-    return ok and Util.IsReadable(inRange) and inRange == false
+    if type(action) ~= "number" or action <= 0 then return false end
+    local fn = (C_ActionBar and C_ActionBar.IsActionInRange) or (type(IsActionInRange) == "function" and IsActionInRange) or nil
+    if not fn then return false end
+    local ok, inRange = pcall(fn, action)
+    if not ok or not Util.IsReadable(inRange) then return false end
+    return inRange == false or inRange == 0
 end
 
 function Util.SpellDescription(spellID)

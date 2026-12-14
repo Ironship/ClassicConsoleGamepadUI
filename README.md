@@ -4,7 +4,7 @@ Gamepad support for WoW Forever, with the classic look and feel.
 
 I wanted Gamepad mode but with support for both keyboard-and-mouse UI on screen. The game's own controller controls stay as they are. Simple settings, not much to configure.
 
-Version 0.1.0-alpha.81. Alpha: expect bugs as blizzard i still activly changes behaviour of gamepad mode.
+Version 0.1.0-alpha.92. Alpha: expect bugs as blizzard still actively changes gamepad mode behaviour.
 
 ## Compact mode (best for Xbox gamepad)
 
@@ -77,7 +77,7 @@ Commands: `/cgp` (or `/classicconsolegamepadui`)
 *   `/cgp native`, `/cgp classic`: switch the action bars for this session.
 *   `/cgp keyboard`: show or hide the on-screen keyboard.
 *   `/cgp keys`: the keyboard layout window for the bar slots.
-*   `/cgp language`: the language of the settings and hints (`en`, `de`, `pl`, `fr`, `es`, `it`, `pt` or `auto`).
+*   `/cgp language`: the language of the settings and hints (`en`, `de`, `pl`, `fr`, `es`, `it`, `pt`, `ko` or `auto`).
 *   `/cgp resetframes`: put the player, target and focus frames back at their classic places.
 *   `/cgp resetbars`: put the classic action bars back at their default place.
 *   `/cgp resetlegend`: put the gamepad legend back at its default place.

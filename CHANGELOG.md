@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Out-of-range indicators:** `Util.ActionOutOfRange` now falls back to the global `IsActionInRange` API when `C_ActionBar.IsActionInRange` is unavailable, and out-of-range action bar icons are now tinted red even when keyboard key hints are shown.
+
 ## 0.1.0-alpha.92
 
 - **Combat-safe Settings recovery, unified `padKeyboard` visuals/input, and complete Action Editor sync.** Entering combat while `SettingsPanel` is open now restores classic bar hitboxes and `padKeyboard` overrides cleanly inside the secure combat state driver (`blockedbynonsecure` + `padresume`, zero taint). `APPLY_PAD` now guards against active Wheels and pages 2–3 in combat, `Display:Update` shares `Input:ShowsKeyboardBar(page)` as a single source of truth so displayed icons always match what the controller casts, and a compact `P2`/`P3` page badge indicates non-page-1 bars. `Display:SnapshotEditor()` now copies mounts (`summonmount`), companions (`summonpet`, `companion`), and equipment sets (`equipmentset`) and clears stale storage slots emptied on keyboard bars.
