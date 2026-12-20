@@ -1,10 +1,10 @@
 # ClassicConsoleGamepadUI
 
-Gamepad support for WoW Forever, with the classic look and feel.
+Gamepad support for **WoW Forever (`16001`)**, with the classic look and feel.
 
-I wanted Gamepad mode but with support for both keyboard-and-mouse UI on screen. The game's own controller controls stay as they are. Simple settings, not much to configure.
+I wanted Gamepad Mode with both controller and keyboard-and-mouse UI working side by side on screen, keeping Blizzard's native controller controls intact and adding radial wheels, spell flyouts, and an on-screen keyboard where the game leaves gaps.
 
-Version 0.1.0-alpha.93. Alpha: expect bugs as blizzard still actively changes gamepad mode behaviour.
+> **Version `0.1.0-alpha.93`** — Alpha: expect occasional quirks while Blizzard actively iterates on Gamepad Mode behaviour.
 
 ## Compact mode (best for Xbox gamepad)
 
@@ -20,31 +20,31 @@ Version 0.1.0-alpha.93. Alpha: expect bugs as blizzard still actively changes ga
 
 ## What it does
 
-*   Classic action bars with the controller buttons shown on the slots (X, Y, B, A, LT, RT layers).
-*   Compact bars (8 slots) or full bars (12 slots).
-*   Mouse clicks, drag and drop and keyboard keys work on the bars.
-*   Macro names shown along the bottom of action bar slots (toggleable in Prompts), plus out-of-range red tinting with a corner dot when key hints are hidden.
-*   Optional: the controller buttons use your keyboard action bars ("Keyboard bars on the controller"), so a spell sits in the same slot with the keyboard and the controller. Macros work on the bars.
-*   A keyboard layout window (`/cgp keys`): click a key, then a bar slot, and the slot uses that key. It shows which controller button each slot is on, and works with the controller too.
-*   Classic micro menu, bags, unit frames and experience bar.
-*   Move the player, target and focus frames in Edit Mode. The addon remembers where you put them.
-*   Move the classic action bars in Edit Mode: they get a selection box of their own there.
-*   Make the classic bars bigger or smaller (50% to 150%).
-*   Show or hide the left and right gryphons, in the settings or in Edit Mode.
-*   Move the gamepad legend (the button hints) in Edit Mode, and choose whether it has a frame and how dark it is.
-*   Party portraits (and the pet, assist target and focus) on the targeting bar you open with L1 and the D-pad.
-*   On-screen keyboard for chat, for the controller and the mouse: a normal keyboard or a phone-style T9 keypad, both with word suggestions. English, German, Polish, French, Spanish, Italian, Portuguese and Korean (a two-set Hangul keyboard that builds the syllables as you type).
-*   Settings window with tabs, also usable with the controller.
-*   Settings, hints and keyboard in English, German, Polish, French, Spanish, Italian, Portuguese or Korean. You choose the language, English is the default.
-*   Controller button hints in micro menu tooltips.
-*   Easy item deletion: X, X, A, A.
-*   Chat, controller legend and micro menu position options, or hide the micro menu.
-*   Every frame the addon places (micro menu, bags, experience bars, totem bar) has its own switch, so you can place it yourself in Edit Mode. If experience-bar placement is off, the game's default position is moved only when it overlaps the classic controls; custom Edit Mode positions stay untouched.
-*   Text that other addons put on action buttons (like damage numbers) shows on the classic bars.
-*   The classic bars stay visible in the game's action editor and when you pick a stance, form or aura from the radial menu.
-*   The Shaman's totem bar is placed above the bars instead of on top of them.
-*   "Reset all settings" on the Tools tab.
-*   Turning Gamepad Mode off brings back the normal UI.
+### Classic Action Bars & Combat UX
+- **Classic action bars with controller prompts** — Shows `X`, `Y`, `B`, `A`, `LT`, `RT`, `LT+RT`, and `LB`/`RB` glyphs directly on slots, plus a `P2`/`P3` page badge and **macro names along the bottom edge** (`showMacroNames` on the **Prompts** tab, enabled by default across all 8 locales, lifted above keyboard key hints when both are shown).
+- **Compact (8 slots) or Full (12 slots)** — In Compact mode, an optional **LT+RT active-cooldown mini-strip** (`compactBothCD`, on by default) shows cooldowns for the hidden `LT+RT` layer. Optional **D-pad First** (`crossFirst`) and **Keep L2+R2 Together** (`groupBoth`).
+- **Full mouse, drag-and-drop & keyboard support** — Scale bars `50–150%`, show/hide left & right gryphons, and mirror third-party button text (e.g. damage numbers) on classic slots.
+- **Out-of-range & resource tinting** — Red tint on out-of-range icons/labels plus a **classic red corner dot** when keyboard key hints are hidden (fallbacks across `C_ActionBar.IsActionInRange`, `IsActionInRange`, spell/macro/item range APIs, and `RangeIndicator` color, updating instantly on target switch via `PLAYER_TARGET_CHANGED`), blue tint when low on resources, grey tint when unusable.
+- **Optional: Share the keyboard's action bars (`padKeyboard`, off by default)** — Makes controller buttons execute your keyboard bars (page 1) so spells & macros stay in the same slots on both devices, with combat-safe `SettingsPanel` recovery and auto-yield to targeting/shortcuts radial bars.
+- **Spell flyouts & action editor sync** — Single-spell flyouts cast directly; multi-spell keyboard-bar flyouts open a secure gamepad popup (up to **24 spells**, **2-column wrapping past 10**, cooldown sweeps with secret-value support, and 2D `D-pad` + `A`/`B` navigation, auto-hidden in combat); native radial flyouts reposition cleanly above classic slots. Syncs spells, items, macros, flyouts, mounts, pets, companions, equipment sets, and emptied slots with Blizzard's action editor.
+- **Auto Attack Start-Only (`attackStart`, off by default)**, **Hover-to-Bind overlay** (bind keyboard chords directly over slots, `StanceBar`, or `PetActionBar`), and **Keymap window (`/cgp keys`)** to map keyboard keys (QWERTY/QWERTZ/AZERTY, `F1–F12`, mouse buttons, modifiers) to bar slots 1–36.
+
+### Radial Action Wheels & Dynamic Wheels *(optional, off by default)*
+- **5 × 12-slot radial wheels** mapped onto WoW action bars 4–8 (Wedge style with `Wedge30.tga` or Round style), configurable scale/slot size/position/backdrop opacity (`15–100%`), Hold or Toggle mode with release-latch bar, `LB`/`RB` wheel paging (works in combat), and optional **`R3 + D-pad` (W1–4) & `L3 + X` (W5)** combos or custom keyboard/mouse/gamepad keybinds. Preview exits automatically on entering combat.
+- **Selective camera-stick blocking** — Keeps movement or camera responsive without clobbering `GamePadCameraYawSpeed`/`PitchSpeed` CVars.
+- **In-wheel flyout sub-wheels**, cooldown sweeps, counts, out-of-range/resource tints, and **`UsefulPlatesAndTooltips_API` (`SpellDamageInfo`)** damage/healing numbers bridge.
+- **Mini-Wheels Dock** — Displays all 5 wheels beside SpellBook, Bags (Blizzard + **PadBag**/`PadBagPanel`, **Baganator**, **BetterBags**, **Bagnon**, **Combuctor**, **ArkInventory**, **ElvUI**, **AdiBags**, **LiteBag**), **MacroFrame** (with *Pick up macro* button), Collections, and Character windows, with optional `LT`/`RT` focus navigation.
+- **Dynamic Wheels** — Auto-fills assigned wheels out of combat for **Food & Drink** (level-filtered, mana-class split), **Usable Items** (equipped trinkets, potions, usable quest items, bandages, Hearthstone), **Professions** (all 6 slots), and **Pet** (pet bar + active pet spells), with anti-loop protection, rejected-item tracking, and 4s double-click overwrite confirmation.
+
+### Classic HUD, Edit Mode & Quality of Life
+- **Repositions & scales Blizzard's stock frames** — Individual toggles for Bags, Experience/Status bars (nudges default position only on overlap when off), Shaman Totem bar, and Micro Menu (hideable); optional `moveUnitFrames` (off by default) remembers custom `Player`/`Target`/`Focus` Edit Mode placements separately for Gamepad Mode.
+- **Dedicated Edit Mode boxes** — Move **"Classic Action Bars"** and **"Gamepad Legend"** with drag or `1pt` / `Shift+10pt` nudge arrows, plus legend frame/shade controls and experimental `moveLegend` (off by default).
+- **Party/Pet/Assist/Focus portraits** on the `L1` + D-pad targeting bar, and **controller hints in micro menu tooltips**.
+- **Easy item deletion (`X, X, A, A`)** — Concurrent popup tracking with combat auto-hide.
+- **Item shuffling sound muting (`Quiet.lua`)** — Automatically silences Dynamic-wheel write sounds (`quietDynamic`, on by default) plus optional `muteItemSounds` (off by default) and `/cgp sound` diagnostics.
+- **Keyring button guard** — Prevents crashes/confusion from the WoW Forever `shownSlots` Keyring bug.
+- **Settings window with 5 tabs** — **Bars**, **Controls**, **Prompts**, **Interface**, **Keyboard** (usable with controller; master enable switch + language dropdown at top; **`Reset all settings`** in the **footer** with 4s double-click confirm, preserving language & learned words).
+- **8 languages** — `enUS` (default), `deDE`, `plPL`, `frFR`, `esES`, `itIT`, `ptBR`, `koKR` (or `auto`).
 
 ## On-screen keyboard
 
@@ -52,53 +52,43 @@ Version 0.1.0-alpha.93. Alpha: expect bugs as blizzard still actively changes ga
 
 ![image](https://media.forgecdn.net/attachments/description/1762139/description_330a21ec-c935-4dfd-8efd-f5255e99a8f2.png)
 
-The game has no on-screen keyboard of its own, so the addon has one. Open the chat line as usual and type with the controller or the mouse. The keyboard closes when the chat line closes.
+Works on **any focused non-password, non-secure `EditBox`** — chat, whisper tabs, Guild/Communities, Mail, Macro editor, StaticPopups, and addon boxes (explicitly excludes Blizzard Settings, Edit Mode, Game Menu, AddonList, KeyBindingFrame, and search boxes).
 
-*   A normal keyboard, or a phone-style T9 keypad. Choose in the Keyboard tab, or with the key next to Clear on the keyboard.
-*   T9 has three modes: Tap (press a key again for the next letter), Smart (press each key once and pick the word from the suggestions) and Hybrid (tap the letters and the suggestions finish the word, the default).
-*   A space key and Y end a word with a space, so you can type whole sentences.
-*   The suggestions learn the words you write, so they get better the longer you use the keyboard (a button in the Keyboard tab resets what was learned). They also learn from the chat you read and from quest texts. If English Quest Panel or a WordHunterWoW dictionary is installed, its words are suggested too.
-*   Languages: English, German, Polish, French, Spanish, Italian, Portuguese, Korean.
-*   `/cgp keyboard` shows or hides it. A setting opens it automatically when you start typing in chat, and another one makes it see-through.
-*   If you do not want it, a setting in the Keyboard tab turns the keyboard off completely.
+- **Modes:** Full keyboard (`abc`) or phone-style T9 (**Tap** `t9`, **Smart** `t9p`, **Hybrid** `t9h` default). **Korean** uses two-set Hangul (두벌식) syllable composition (`fullOnly` — no T9 toggle, includes `한/영` Latin toggle).
+- **Native send & controls:** `X` binds directly to Blizzard's native send button (`InputFunctionBindingButton_PAD1`) when chat footer is open and buffer is empty; `Y` adds space/accepts suggestion; `LB`/`RB` cycles word suggestions; `LT` Shift/Caps; `RT` Delete; `B` closes; transparency slider (`0–90%`).
+- **Word suggestions & learning:** Ranks your own typed words, chat/quest/gossip words seen in your client language, built-in seeds, and optional **WordHunterWoW** dictionaries — **`QuestEN`** (English) and **`DictionaryProviders`** (`DE`, `FR`, `ES`, `IT`, `PT` only; not `PL`/`KO`). Reset anytime in the **Keyboard** tab.
 
 ## Moving frames
 
-Open the game's Edit Mode in Gamepad Mode, drag the player, target or focus frame and save the layout. The addon remembers the place. `/cgp resetframes` puts them back.
+- **Classic Action Bars & Gamepad Legend:** Open Edit Mode in Gamepad Mode, drag the box or use nudge arrows (`Shift`: 10pt). Reset with `/cgp resetbars` / `/cgp resetlegend`.
+- **Player / Target / Focus:** Enable *Move unit frames* in Settings first, then drag and save in Edit Mode (`/cgp resetframes` resets).
 
-The classic action bars show up in Edit Mode too, as "Classic Action Bars". Drag the box, or click it and nudge the bars with the arrows of its panel (Shift: 10 points). The place is kept at once, for every Edit Mode layout; the panel's "Reset position" button or `/cgp resetbars` puts the bars back. The gamepad legend can be moved the same way.
+## Commands (`/cgp` or `/classicconsolegamepadui`)
 
-## Settings
+- `/cgp` (`settings`, `options`) — Toggle Settings window (also under **Options → AddOns**)
+- `/cgp on` / `/cgp off` — Toggle the addon on/off
+- `/cgp native` / `/cgp classic` — Session-only toggle between native and classic action bars
+- `/cgp keyboard` (`kb`) — Toggle keyboard; subcommands: `abc`, `t9`, `tap`, `smart`, `hybrid`, `<en|de|pl|fr|es|it|pt|ko>`, `words`, `forget`, `debug`
+- `/cgp keys` (`keymap`) — Open keyboard-to-bar-slot mapping window
+- `/cgp language` (`lang`) `<en|de|pl|fr|es|it|pt|ko|auto>` — Set interface language
+- `/cgp bindings` — Opens Keybindings directly outside Gamepad Mode (prints route in Gamepad Mode)
+- `/cgp edit` — Prints native gamepad action editor keybind / command
+- `/cgp wheels` (`wheel`) — Toggle Fill-the-wheels editor; subcommands: `diag`, `sticks`, `reset`, `unfocus`, `focus`, `safe`, `trace`, `pet`, `cd`, `dyn [retry]`
+- `/cgp sound` (`quiet`) — Status or `on` / `off` / `test` / `listen [seconds]`
+- `/cgp perf` — Opt-in profiler: `on`/`start`, `off`/`stop`, `reset`, `slow`
+- `/cgp resetframes` / `/cgp resetbars` / `/cgp resetlegend` — Reset positions
+- `/cgp taint` / `/cgp status` / `/cgp debug` — Taint scanner, state summary, and debug overlay
+- Extra diagnostics: `/cgp pad`, `/cgp padtest`, `/cgp bindtest`, `/cgp clicks`, `/cgp legend`, `/cgp fonts`, `/cgp scale`
 
-`/cgp` opens the settings window. It is also under Options > AddOns > ClassicConsoleGamepadUI. The defaults should be fine.
+## Companion Addons (Pad Suite)
 
-Commands: `/cgp` (or `/classicconsolegamepadui`)
+Pairs seamlessly with **[BagPad](https://www.curseforge.com/wow/addons/bagpad)** (`PadBagPanel` supported by Mini-Wheels Dock), **[MailPad](https://www.curseforge.com/wow/addons/mailpad)**, and **[BankPad](https://www.curseforge.com/wow/addons/bankpad)** — all three automatically detect and yield to `ClassicConsoleGamepadUI`'s on-screen keyboard!
 
-*   `/cgp on`, `/cgp off`: turn the classic look on or off.
-*   `/cgp native`, `/cgp classic`: switch the action bars for this session.
-*   `/cgp keyboard`: show or hide the on-screen keyboard.
-*   `/cgp keys`: the keyboard layout window for the bar slots.
-*   `/cgp language`: the language of the settings and hints (`en`, `de`, `pl`, `fr`, `es`, `it`, `pt`, `ko` or `auto`).
-*   `/cgp resetframes`: put the player, target and focus frames back at their classic places.
-*   `/cgp resetbars`: put the classic action bars back at their default place.
-*   `/cgp resetlegend`: put the gamepad legend back at its default place.
-*   `/cgp bindings`, `/cgp edit`: how to open the key bindings and the action editor.
-*   `/cgp status`: current state and the last problem found.
+## Steam Deck, Install & Problems
 
-## Steam Deck
+- On Steam Deck, use Compact (8-slot) bars, or Full (12-slot) bars if back buttons are mapped to keys.
+- Extract into `_forever_\Interface\AddOns\ClassicConsoleGamepadUI`. Remove any old `ClassicGamepad` folder. **Incompatible with `ControllerForever`, `ConsolePort`, and `ClassicGamepad`.**
+- Turning Gamepad Mode off restores the normal UI.
+- Report bugs on GitHub with `/cgp status`, `/cgp taint`, and BugSack output if available.
 
-The game sees the Deck as a controller in Gamepad Mode. Use 8-slot bars, or 12 slots if you map the back buttons to keys.
-
-## Install
-
-Extract the ZIP into `Interface/AddOns` so you get `Interface/AddOns/ClassicConsoleGamepadUI`. Remove the old `ClassicGamepad` folder if you have it. It does not work together with ControllerForever or ConsolePort.
-
-## Problems
-
-Report them on GitHub. `/cgp taint` lists what the addon changed in the game's controller code, which helps with "action blocked" errors.
-
-It is also worth using BugSack or another bug-catching addon that can export error data from the game for further analysis.
-
-License: All Rights Reserved, see LICENSE.
-
-[https://github.com/Ironship/ClassicConsoleGamepadUI](https://github.com/Ironship/ClassicConsoleGamepadUI)
+License: All Rights Reserved — see `LICENSE`. Source: [https://github.com/Ironship/ClassicConsoleGamepadUI](https://github.com/Ironship/ClassicConsoleGamepadUI)
