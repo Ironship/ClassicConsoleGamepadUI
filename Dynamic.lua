@@ -15,7 +15,9 @@ Addon.Dynamic = Dynamic
 -- What the guard against writes that do not settle keeps (see SAME_WRITES): the times of the writes of each "<action>:<key>", until when
 -- a thing is left alone, the times of all writes, the last few writes (for /cgp wheels dyn) and the totals.
 Dynamic.history, Dynamic.refused, Dynamic.rejected, Dynamic.pickupFails, Dynamic.writeLog, Dynamic.recent = {}, {}, {}, {}, {}, {}
+Dynamic.pendingItems = {}
 Dynamic.stats = { runs = 0, writes = 0, refused = 0, pauses = 0 }
+local Readable = Addon.Util.IsReadable
 
 local CAPACITY = 12
 local WHEELS = 5
@@ -120,6 +122,7 @@ local function ItemLevelInfo(itemID)
     if type(get) ~= "function" then return 0, true end
     local ok, name, _, _, _, minLevel = pcall(get, itemID)
     if not ok or name == nil then
+        Dynamic.pendingItems[itemID] = true
         if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
         return 0, false
     end
@@ -219,8 +222,8 @@ local function MergeFoodAndDrink(entries)
 end
 
 -- The items of one kind of wheel, best first: { "item:118", ... }.
-local function WantedItems(category)
-    local items = BagItems()
+local function WantedItems(category, bagItems)
+    local items = bagItems or BagItems()
     local playerLevel = type(UnitLevel) == "function" and (tonumber(UnitLevel("player")) or 0) or 0
     local entries, seen = {}, {}
     if category == "use" then
@@ -290,9 +293,9 @@ local function WantedProfessions()
     return keys
 end
 
-function Dynamic:Wanted(category)
+function Dynamic:Wanted(category, bagItems)
     if category == "prof" then return WantedProfessions() end
-    return WantedItems(category)
+    return WantedItems(category, bagItems)
 end
 
 -- One slot of the pet action bar (1..NUM_PET_ACTION_SLOTS) as a live entry, or nil when no pet bar is active or the slot is empty.
@@ -301,24 +304,25 @@ function Dynamic.PetActionEntry(index)
     if type(PetHasActionBar) ~= "function" or not PetHasActionBar() then return nil end
     if type(GetPetActionInfo) ~= "function" then return nil end
     local ok, name, texture, isToken, isActive, _, _, spellID = pcall(GetPetActionInfo, index)
-    if not ok or not name then return nil end
-    local displayName = (isToken and type(_G[name]) == "string" and _G[name]) or name
-    local icon = (isToken and _G[texture]) or texture
+    if not ok or not Readable(name) or not name then return nil end
+    local readableToken = Readable(isToken) and isToken == true or false
+    local displayName = (readableToken and type(_G[name]) == "string" and _G[name]) or name
+    local icon = (readableToken and Readable(texture) and _G[texture]) or texture
     local usable = true
     if type(GetPetActionSlotUsable) == "function" then
         local uok, u = pcall(GetPetActionSlotUsable, index)
-        if uok then usable = u ~= false end
+        if uok and Readable(u) then usable = u ~= false end
     end
     return {
         kind = "pet",
         index = index,
         name = displayName,
         rawName = name,
-        isToken = isToken == true,
+        isToken = readableToken,
         icon = icon,
-        isActive = isActive == true,
+        isActive = Readable(isActive) and isActive == true or false,
         usable = usable,
-        spellID = type(spellID) == "number" and spellID or nil,
+        spellID = Readable(spellID) and type(spellID) == "number" and spellID or nil,
     }
 end
 
@@ -603,19 +607,21 @@ function Dynamic:Run(report)
     self.dirty = false
     self.stats.runs = self.stats.runs + 1
     local budget, lines, more = MAX_WRITES, {}, false
-    local items, ready = BagItems()
+    local bagItems, ready = BagItems()
+    local owned = {}
+    for itemID, count in pairs(bagItems) do owned[itemID] = count end
     for _, itemID in ipairs(EquippedUsableTrinkets()) do
-        items[itemID] = (items[itemID] or 0) + 1
+        owned[itemID] = (owned[itemID] or 0) + 1
     end
     local rejectedStore = self:RejectedStore()
     if ready then
         for key in pairs(rejectedStore) do
             local id = tonumber(key:match("^item:(%d+)$"))
-            if id and not items[id] then rejectedStore[key] = nil; self.pickupFails[key] = nil end
+            if id and not owned[id] then rejectedStore[key] = nil; self.pickupFails[key] = nil end
         end
         for key in pairs(self.pickupFails) do
             local id = tonumber(key:match("^item:(%d+)$"))
-            if id and not items[id] then self.pickupFails[key] = nil end
+            if id and not owned[id] then self.pickupFails[key] = nil end
         end
     end
     for wheel = 1, WHEELS do
@@ -634,7 +640,7 @@ function Dynamic:Run(report)
             end
         -- Bags that are not there yet (just after logging in) would make an empty wheel: wait for them.
         elseif category and (category == "prof" or ready) then
-            local wanted = self:Wanted(category)
+            local wanted = self:Wanted(category, bagItems)
             if wanted then
                 local changed, plan, skipped = self:Fill(wheel, wanted, budget)
                 budget = budget - changed
@@ -748,6 +754,10 @@ function Dynamic:Observe()
     frame:SetScript("OnEvent", function(_, event, arg1)
         if event == "UNIT_PET" and arg1 ~= "player" then return end
         if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 ~= 13 and arg1 ~= 14 then return end
+        if event == "ITEM_DATA_LOAD_RESULT" then
+            if not (arg1 and self.pendingItems[arg1]) then return end
+            self.pendingItems[arg1] = nil
+        end
         -- The cursor is only interesting when a run was held back by it.
         if event == "CURSOR_CHANGED" and not (self.dirty and GetCursorInfo() == nil) then return end
         self:Request(event == "PLAYER_ENTERING_WORLD" and 3 or nil)

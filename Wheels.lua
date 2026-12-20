@@ -91,24 +91,54 @@ function Wheels.Describe(action)
     if type(action) ~= "number" then return end
     local name, icon, isFlyout
     pcall(function()
-        local kind, id = GetActionInfo(action)
+        local kind, id, subType = GetActionInfo(action)
         if kind == "spell" then
             local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(id)
-            name = type(info) == "table" and info.name or (GetSpellInfo and (GetSpellInfo(id)))
+            local sname = type(info) == "table" and info.name or (GetSpellInfo and (GetSpellInfo(id)))
+            if Util.IsReadableString(sname) then name = sname end
         elseif kind == "item" then
-            name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+            local iname = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+            if Util.IsReadableString(iname) then name = iname end
         elseif kind == "macro" then
-            name = GetActionText(action)
-            if (not name or name == "") and type(id) == "number" and id > 0 and C_Macro and C_Macro.GetMacroName then
-                name = C_Macro.GetMacroName(id)
+            local mname = GetActionText(action)
+            if (not Util.IsReadableString(mname) or mname == "") and Util.IsReadableNumber(id) and id > 0 and C_Macro and C_Macro.GetMacroName then
+                mname = C_Macro.GetMacroName(id)
+            end
+            if Util.IsReadableString(mname) then name = mname end
+        elseif kind == "summonmount" then
+            if Util.IsReadableNumber(id) and id > 0 and C_MountJournal and C_MountJournal.GetMountInfoByID then
+                local mname = C_MountJournal.GetMountInfoByID(id)
+                if Util.IsReadableString(mname) then name = mname end
+            end
+        elseif kind == "summonpet" then
+            if Util.IsReadable(id) and id and C_PetJournal and C_PetJournal.GetPetInfoByPetID then
+                local _, customName, _, _, _, _, _, speciesName = C_PetJournal.GetPetInfoByPetID(id)
+                local pname = (Util.IsReadableString(customName) and customName ~= "" and customName)
+                    or (Util.IsReadableString(speciesName) and speciesName)
+                if pname then name = pname end
+            end
+        elseif kind == "companion" then
+            if Util.IsReadableString(subType) and Util.IsReadableNumber(id) and GetNumCompanions and GetCompanionInfo then
+                for i = 1, GetNumCompanions(subType) or 0 do
+                    local _, cname, spellID = GetCompanionInfo(subType, i)
+                    if spellID == id and Util.IsReadableString(cname) then name = cname; break end
+                end
+            end
+        elseif kind == "equipmentset" then
+            if Util.IsReadableString(id) and id ~= "" then
+                name = id
+            elseif Util.IsReadableNumber(id) and C_EquipmentSet and C_EquipmentSet.GetEquipmentSetInfo then
+                local ename = C_EquipmentSet.GetEquipmentSetInfo(id)
+                if Util.IsReadableString(ename) then name = ename end
             end
         elseif kind == "flyout" then
             isFlyout = true
             local spells, single, active, flyName = Util.FlyoutSpells(id)
             if single then
                 local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(single)
-                name = type(info) == "table" and info.name or (spells and spells[1] and spells[1].name) or flyName
-            else
+                local fname = type(info) == "table" and info.name or (spells and spells[1] and spells[1].name) or flyName
+                if Util.IsReadableString(fname) then name = fname end
+            elseif Util.IsReadableString(flyName) then
                 name = flyName
             end
             local showID = single or active
@@ -121,8 +151,8 @@ function Wheels.Describe(action)
         end
         if name == "" then name = nil end
         local actionText = GetActionText(action)
-        if actionText == "" then actionText = nil end
-        name = name or actionText or (kind and tostring(kind))
+        if not Util.IsReadableString(actionText) or actionText == "" then actionText = nil end
+        name = name or actionText or (Util.IsReadableString(kind) and kind)
     end)
     if not icon then
         local ok, tex = pcall(GetActionTexture, action)
@@ -513,7 +543,10 @@ function Wheels:CaptureKey(wheel, done)
             local taken = self:CaptureInput(key)
             if not InCombatLockdown() and f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(not taken) end
         end)
-        frame:SetScript("OnGamePadButtonDown", function(_, key) self:CaptureInput(key) end)
+        frame:SetScript("OnGamePadButtonDown", function(f, key)
+            local taken = self:CaptureInput(key)
+            if not InCombatLockdown() and f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(not taken) end
+        end)
         frame:SetScript("OnMouseDown", function(_, button) self:CaptureInput(button) end)
         frame:RegisterEvent("PLAYER_REGEN_DISABLED")
         frame:SetScript("OnEvent", function(f) f:Hide() end)
@@ -605,7 +638,8 @@ function Wheels:Refresh(gamepad)
     if self.petDirty then self:SyncPet() end
     if not layer:IsShown() then
         layer:Show()
-    elseif combosChanged or self:BindingLost() then
+    elseif (combosChanged and (not combos or not (Addon.Input and Addon.Input.ForeignPadOverridden and Addon.Input:ForeignPadOverridden())))
+        or self:BindingLost() then
         Addon:Trace("Wheels:BindingLost")
         self:ReapplyLayer()
     end

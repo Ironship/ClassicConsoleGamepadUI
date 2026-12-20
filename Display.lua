@@ -285,6 +285,19 @@ local function CreateSlot(parent, template)
     slot.Count = labels:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     if template.Count then slot.Count:SetFont(template.Count:GetFont()) end
     slot.Count:SetPoint("BOTTOMRIGHT", -5, 5)
+    slot.Name = labels:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
+    if template.Name and template.Name.GetFont then
+        local font, size, flags = template.Name:GetFont()
+        if font then slot.Name:SetFont(font, size, flags) end
+    end
+    slot.Name:SetPoint("BOTTOMLEFT", 2, 2)
+    slot.Name:SetPoint("BOTTOMRIGHT", -2, 2)
+    slot.Name:SetJustifyH("CENTER")
+    slot.Name:SetWordWrap(false)
+    slot.Name:Hide()
+    slot.RangeDot = Util.Circle(labels, 7, 1, 0.2, 0.2, 0.95, "OVERLAY", 4)
+    slot.RangeDot:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 4, 4)
+    slot.RangeDot:Hide()
     slot.FlyoutArrow = labels:CreateTexture(nil, "OVERLAY", nil, 2)
     slot.FlyoutArrow:SetSize(15, 6)
     slot.FlyoutArrow:SetPoint("TOP", slot, "TOP", 0, 5)
@@ -459,8 +472,17 @@ local function RegionShown(region)
     return shown == true
 end
 
-local function PresentActionIcon(slot, icon)
-    CopyTexture(slot.Icon, icon)
+local function PresentActionIcon(slot, icon, copyTex)
+    if copyTex ~= false then
+        CopyTexture(slot.Icon, icon)
+    else
+        local alpha = icon:GetAlpha()
+        slot.Icon:SetAlpha(alpha)
+        if slot.Icon.SetDesaturation and icon.GetDesaturation then
+            slot.Icon:SetDesaturation(icon:GetDesaturation())
+        end
+        if not slot.Icon:IsShown() then slot.Icon:Show() end
+    end
     if slot.SlotArt:IsShown() then slot.SlotArt:Hide() end
     if slot.Background:IsShown() then slot.Background:Hide() end
     if not slot.iconAnchored then
@@ -476,7 +498,7 @@ end
 
 local function PortraitUnit(source, icon)
     if not source.SpecialActionIcon or icon ~= source.SpecialActionIcon or not source.GetAttribute then return end
-    if source:GetAttribute("type") ~= "target" then return end
+    if source:GetAttribute("type") ~= "target" and source:GetAttribute("type1") ~= "target" then return end
     local unit = source:GetAttribute("unit")
     if type(unit) == "string" and Readable(unit) and unit ~= "" then return unit end
 end
@@ -484,7 +506,11 @@ end
 local function SetPortrait(slot, unit)
     if not slot.PortraitMask then
         slot.PortraitMask = slot:CreateMaskTexture(nil, "ARTWORK")
-        slot.PortraitMask:SetAtlas("CircleMask")
+        if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("CircleMask") then
+            slot.PortraitMask:SetAtlas("CircleMask")
+        else
+            slot.PortraitMask:SetTexture(Util.CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        end
         slot.PortraitMask:SetAllPoints(slot.Icon)
     end
     if not slot.portrait then
@@ -505,6 +531,12 @@ end
 local function PresentEmptySlot(slot)
     ClearPortrait(slot)
     HideTexture(slot.Icon)
+    if slot.RangeDot and slot.RangeDot:IsShown() then slot.RangeDot:Hide() end
+    if slot.Name and slot._cgpMacroName ~= "" then
+        slot._cgpMacroName = ""
+        slot.Name:SetText("")
+        slot.Name:Hide()
+    end
     if slot.SlotArt:IsShown() then slot.SlotArt:Hide() end
     if not slot.Background:IsShown() then slot.Background:Show() end
 end
@@ -720,10 +752,16 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
     if not source then
         if slot._cgpAlpha ~= 1 then slot._cgpAlpha = 1; slot:SetAlpha(1) end
         slot.source, slot.action = nil, nil
+        ClearPortrait(slot)
         HideTexture(slot.Icon)
         slot.SlotArt:Hide()
         slot.Background:Hide()
         if slot._cgpCountText ~= "" then slot._cgpCountText = ""; slot.Count:SetText("") end
+        if slot.RangeDot then SetSlotShown(slot.RangeDot, false) end
+        if slot.Name then
+            if slot._cgpMacroName ~= "" then slot._cgpMacroName = ""; slot.Name:SetText("") end
+            SetSlotShown(slot.Name, false)
+        end
         HideTexture(slot.Prompt)
         SetSlotShown(slot.Checked, false)
         SetSlotShown(slot.Pushed, false)
@@ -752,25 +790,40 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
     local actionFlyout = ActionIsFlyout(action)
     local icon = source.icon or source.Icon
     if source.SpecialActionIcon and RegionShown(source.SpecialActionIcon) then icon = source.SpecialActionIcon end
+    local keyTextShown = slot.Key and slot.Key:IsShown() and (slot.Key:GetText() or "") ~= "" or false
     if RegionShown(icon) then
-        PresentActionIcon(slot, icon)
-        if not self.barEditing and icon == source.icon and not source.isFlyoutAction
+        local unit = PortraitUnit(source, icon)
+        if unit then
+            PresentActionIcon(slot, icon, false)
+            if not pcall(SetPortrait, slot, unit) then
+                ClearPortrait(slot)
+                CopyTexture(slot.Icon, icon)
+            end
+        else
+            ClearPortrait(slot)
+            PresentActionIcon(slot, icon, true)
+        end
+        local outOfRange = false
+        if not self.barEditing and not unit and not source.isFlyoutAction
+            and not (source.SpecialActionIcon and icon == source.SpecialActionIcon)
             and (slot.keyboardSlot or (bar and not bar.isGamepadPossessBar and source.GetGamepadPageUnitSlotID))
-            and Readable(action) and type(action) == "number" and action > 0
-            and C_ActionBar and C_ActionBar.IsUsableAction then
+            and Readable(action) and type(action) == "number" and action > 0 then
             local isFlyout = slot.keyboardSlot and actionFlyout or false
             if not isFlyout then
-                local outOfRange = Util.ActionOutOfRange(action)
-                if outOfRange and slot.Key and slot.Key.SetTextColor and slot._cgpKeyColor ~= 2 then
+                outOfRange = Util.ActionOutOfRange(action, source)
+                if outOfRange and keyTextShown and slot.Key.SetTextColor and slot._cgpKeyColor ~= 2 then
                     slot._cgpKeyColor = 2
                     slot.Key:SetTextColor(1, 0.2, 0.2)
                 end
-                local usable, lacking = C_ActionBar.IsUsableAction(action)
-                if Readable(usable) and Readable(lacking) then
+                local usable, lacking
+                if C_ActionBar and C_ActionBar.IsUsableAction then
+                    usable, lacking = C_ActionBar.IsUsableAction(action)
+                end
+                if Readable(usable) and Readable(lacking) and usable ~= nil then
                     if usable == true then
                         if outOfRange then
-                            SetCachedVertexColor(slot.Icon, 1, 0.35, 0.35)
-                        elseif slot.keyboardSlot or not source.icon.GetVertexColor then
+                            SetCachedVertexColor(slot.Icon, 1, 0.28, 0.28)
+                        elseif slot.keyboardSlot or not icon.GetVertexColor then
                             SetCachedVertexColor(slot.Icon, 1, 1, 1)
                         end
                     elseif lacking == true then
@@ -778,14 +831,42 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
                     elseif slot.keyboardSlot then
                         SetCachedVertexColor(slot.Icon, 0.4, 0.4, 0.4)
                     end
+                elseif outOfRange then
+                    SetCachedVertexColor(slot.Icon, 1, 0.28, 0.28)
                 end
             end
         end
-        local unit = PortraitUnit(source, icon)
-        if unit then
-            if not pcall(SetPortrait, slot, unit) then ClearPortrait(slot) end
-        else
-            ClearPortrait(slot)
+        if slot.RangeDot then
+            SetSlotShown(slot.RangeDot, outOfRange and not keyTextShown)
+        end
+        if slot.Name then
+            local macroName = ""
+            if Addon.db.showMacroNames ~= false and not unit and not (bar and bar.isGamepadPossessBar) then
+                if Readable(action) and type(action) == "number" and action > 0 and type(GetActionText) == "function" then
+                    local okT, txt = pcall(GetActionText, action)
+                    if okT and Util.IsReadableString(txt) and txt ~= "" then macroName = txt end
+                end
+                if macroName == "" and source.Name and source.Name.GetText then
+                    local okN, txt = pcall(source.Name.GetText, source.Name)
+                    if okN and Util.IsReadableString(txt) and txt ~= "" then macroName = txt end
+                end
+            end
+            if slot._cgpMacroName ~= macroName then
+                slot._cgpMacroName = macroName
+                slot.Name:SetText(macroName)
+            end
+            local showName = macroName ~= ""
+            if showName then
+                local lift = keyTextShown and true or false
+                if slot._cgpNameLift ~= lift then
+                    slot._cgpNameLift = lift
+                    local yOff = lift and 13 or 2
+                    slot.Name:ClearAllPoints()
+                    slot.Name:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 2, yOff)
+                    slot.Name:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -2, yOff)
+                end
+            end
+            SetSlotShown(slot.Name, showName)
         end
     else
         PresentEmptySlot(slot)
@@ -1135,14 +1216,21 @@ function Display:UpdateCompactBothCD(selected, keyboardButton, compact, mainInde
                 item._cgpStart, item._cgpDur = start, duration
                 item.Cooldown:SetCooldown(start, duration)
             end
-            item:ClearAllPoints()
-            item:SetPoint("LEFT", strip, "LEFT", (shown - 1) * 26, 0)
+            if item._cgpIdx ~= shown then
+                item._cgpIdx = shown
+                item:ClearAllPoints()
+                item:SetPoint("LEFT", strip, "LEFT", (shown - 1) * 26, 0)
+            end
             if not item:IsShown() then item:Show() end
         end
     end
     for i = shown + 1, 8 do
         local item = strip.items[i]
         if item:IsShown() then item:Hide() end
+        if item._cgpStart ~= nil or item._cgpDur ~= nil then
+            item._cgpStart, item._cgpDur = nil, nil
+            item.Cooldown:Clear()
+        end
     end
     if shown == 0 then
         if strip:IsShown() then strip:Hide() end
@@ -1218,7 +1306,6 @@ function Display:RevealTemplates()
         local caps = MainActionBar.EndCaps
         Reveal(store, MainActionBar.BorderArt)
         Reveal(store, caps)
-        Reveal(store, caps)
         Reveal(store, caps and caps.LeftEndCap)
         Reveal(store, caps and caps.LeftEndCap and caps.LeftEndCap.Texture)
         Reveal(store, caps and caps.RightEndCap)
@@ -1264,6 +1351,8 @@ function Display:Refresh(wanted)
         if not self.editorNoted then
             self.editorNoted = true
             Addon:Print(Addon.L.editorPadNote)
+        end
+        if not self.editorSnapshot then
             pcall(self.SnapshotEditor, self)
         end
     else

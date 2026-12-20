@@ -1,7 +1,7 @@
 local name, Addon = ...
 -- Addon lifecycle: bootstrap, throttled refresh loop, game event routing, and /cgp slash commands.
 -- Diagnostics (taint scanning, trace ring buffer, blocked-action capture) live in Diagnostics.lua.
-Addon.version = "0.1.0-alpha.92"
+Addon.version = "0.1.0-alpha.93"
 Addon.tocVersion = C_AddOns.GetAddOnMetadata(name, "Version")
 
 local driver = CreateFrame("Frame")
@@ -75,7 +75,7 @@ function Addon:Refresh()
     if not wheelsOk then self:Note("Wheels:Refresh", wheelsError) end
     if not gamepad and not changed then self.HUD:CaptureKeyboardLayout() end
     self:Note(not ok and "Display:Refresh" or "refresh", not ok and visible or nil)
-    local watchDelete = gamepad and self.db.easyDelete and self.ItemDelete.dialog
+    local watchDelete = gamepad and self.db.easyDelete and self.ItemDelete.dialogs and #self.ItemDelete.dialogs > 0
     local watchWheels = (gamepad or (self.Wheels and self.Wheels.previewing)) and self.db.wheels == true
     driver:SetScript("OnUpdate", (wanted or watchDelete or watchWheels) and Poll or nil)
 end
@@ -161,7 +161,7 @@ local function Initialize()
                 if unit and unit[method] then hooksecurefunc(unit, method, function() Addon:QueueRefresh() end) end
             end
         end
-        for _, frame in ipairs({ GamepadActionBarEditFrame, EditModeManagerFrame }) do
+        for _, frame in pairs({ GamepadActionBarEditFrame, EditModeManagerFrame }) do
             if frame then
                 frame:HookScript("OnShow", function() Addon:QueueRefresh() end)
                 frame:HookScript("OnHide", function() Addon:QueueRefresh() end)
@@ -181,7 +181,7 @@ end
 
 for _, event in ipairs({
     "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "INPUT_DEVICE_INTERFACE_TRANSITION",
-    "PLAYER_REGEN_ENABLED", "UPDATE_BINDINGS", "GAME_PAD_ACTIVE_CHANGED",
+    "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UPDATE_BINDINGS", "GAME_PAD_ACTIVE_CHANGED",
     "CURSOR_CHANGED", "DISPLAY_SIZE_CHANGED", "EDIT_MODE_LAYOUTS_UPDATED",
     "NEUTRAL_FACTION_SELECT_RESULT", "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED",
 }) do

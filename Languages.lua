@@ -233,9 +233,11 @@ for _, code in ipairs(Languages.order) do
     for _, row in ipairs(language.rows) do Take(row) end
     if language.extra then Take(language.extra) end
     -- A shifted letter belongs to the language as well.
+    local upper = {}
     for letter in pairs(language.letters) do
-        if UPPER[letter] then language.letters[UPPER[letter]] = true end
+        if UPPER[letter] then upper[#upper + 1] = UPPER[letter] end
     end
+    for _, letter in ipairs(upper) do language.letters[letter] = true end
 end
 
 -- True when a (lowercase) word only uses letters this language types: a word with an accent the language has no key for

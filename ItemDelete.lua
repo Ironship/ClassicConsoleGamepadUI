@@ -55,12 +55,12 @@ function ItemDelete:Create()
     button:SetAttribute("useOnKeyDown", true)
     SecureHandlerWrapScript(button, "OnClick", header, CLICK)
     local count = 0
-    for _, key in ipairs({ GAMEPAD_FACE_LEFT, GAMEPAD_FACE_BOTTOM, GAMEPAD_FACE_TOP,
-        GAMEPAD_DPAD_LEFT, GAMEPAD_DPAD_RIGHT, GAMEPAD_DPAD_BOTTOM, GAMEPAD_DPAD_TOP,
-        GAMEPAD_SHOULDER_LEFT, GAMEPAD_SHOULDER_RIGHT, GAMEPAD_TRIGGER_LEFT, GAMEPAD_TRIGGER_RIGHT }) do
+    for _, key in ipairs({ GAMEPAD_FACE_LEFT or "PAD3", GAMEPAD_FACE_BOTTOM or "PAD1", GAMEPAD_FACE_TOP or "PAD4",
+        GAMEPAD_DPAD_LEFT or "PADDLEFT", GAMEPAD_DPAD_RIGHT or "PADDRIGHT", GAMEPAD_DPAD_BOTTOM or "PADDDOWN", GAMEPAD_DPAD_TOP or "PADDUP",
+        GAMEPAD_SHOULDER_LEFT or "PADLSHOULDER", GAMEPAD_SHOULDER_RIGHT or "PADRSHOULDER", GAMEPAD_TRIGGER_LEFT or "PADLTRIGGER", GAMEPAD_TRIGGER_RIGHT or "PADRTRIGGER" }) do
         for _, prefix in ipairs({ "", "SHIFT-", "CTRL-", "CTRL-SHIFT-" }) do
             count = count + 1
-            local token = prefix == "" and (key == GAMEPAD_FACE_LEFT and "X" or key == GAMEPAD_FACE_BOTTOM and "A") or "reset"
+            local token = prefix == "" and (key == (GAMEPAD_FACE_LEFT or "PAD3") and "X" or key == (GAMEPAD_FACE_BOTTOM or "PAD1") and "A") or "reset"
             header:SetAttribute("key" .. count, prefix .. key)
             header:SetAttribute("token" .. count, token or "reset")
         end

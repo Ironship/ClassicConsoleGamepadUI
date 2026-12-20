@@ -219,7 +219,7 @@ local function Tabs()
         { id = "prompts", label = Text("tabPrompts"), master = true, items = {
             { "header", "secPrompts", "secPromptsNote" },
             { "control", "promptScale" }, { "control", "modifierScale" }, { "control", "showKeyboardHints" },
-            { "control", "showMenuHints" }, { "control", "highlightActive" },
+            { "control", "showMacroNames" }, { "control", "showMenuHints" }, { "control", "highlightActive" },
             { "header", "legend", "secLegendNote" },
             { "control", "legendFrame" }, { "control", "legendShade" },
             { "control", "moveLegend" }, { "control", "legendX" }, { "control", "legendGap" },
@@ -341,7 +341,7 @@ local function Status(page, y, fn, parent)
     label:SetJustifyV("TOP")
     local function Update()
         label:SetText(fn() or "")
-        local dimmed = parent and not Addon.db[parent] or false
+        local dimmed = ParentOff(Addon.db, parent) or (page.master and not Addon.db.enabled) or false
         label:SetAlpha(dimmed and 0.45 or 1)
     end
     page.refresh[#page.refresh + 1] = Update
@@ -698,6 +698,10 @@ function Window:PadButton(key)
     -- The keyboard owns the pad while it is shown; both reacting to one press would move two selections.
     local keyboard = Addon.Keyboard and Addon.Keyboard.frame
     if keyboard and keyboard:IsShown() and Addon:IsGamepadMode() then return false end
+    if (Addon.Wheels and ((Addon.Wheels.capture and Addon.Wheels.capture:IsShown()) or Addon.Wheels.previewing))
+        or (Addon.Options and Addon.Options.catcher and Addon.Options.catcher:IsShown()) then
+        return false
+    end
     -- The keyboard layout window is in front and has the pad.
     local keyMap = Addon.KeyMap and Addon.KeyMap.frame
     if keyMap and keyMap:IsShown() then Addon.KeyMap:PadButton(key); return true end

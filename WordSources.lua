@@ -104,11 +104,16 @@ local NEXT_KEYS = { "2", "3", "4", "5", "6", "7", "8", "9" }
 local function Candidates(buckets, digits)
     local found = {}
     if #digits >= 3 then
-        found[1] = buckets[digits:sub(1, 3)]
+        local bucket = buckets[digits:sub(1, 3)]
+        if bucket then found[1] = bucket end
         return found
     end
-    found[1] = buckets[digits]
-    for _, key in ipairs(NEXT_KEYS) do found[#found + 1] = buckets[digits .. key] end
+    local bucket = buckets[digits]
+    if bucket then found[#found + 1] = bucket end
+    for _, key in ipairs(NEXT_KEYS) do
+        local nextBucket = buckets[digits .. key]
+        if nextBucket then found[#found + 1] = nextBucket end
+    end
     return found
 end
 
@@ -255,7 +260,7 @@ local function ScanDictionary(lexicon, tick, language, source)
                 if key:find("^[a-z]+$") then
                     word, digits = key, (key:gsub("[a-z]", ASCII_DIGIT))
                 else
-                    word, digits = Addon.Words.Normalize(key)
+                    word, digits = Addon.Words.Normalize(key, language)
                 end
                 if word and not (seen and seen[word]) and Languages.Fits(language, word) then
                     if seen then seen[word] = true end

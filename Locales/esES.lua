@@ -89,6 +89,8 @@ Addon.Locales.Register("esES", "Español", {
     modifierScaleTip = "Escala los símbolos de los modificadores (LT/RT, L2/R2) independientemente del resto de botones del mando.",
     showKeyboardHints = "Mostrar asignaciones del teclado",
     showKeyboardHintsTip = "Ocultar las etiquetas no desactiva las asignaciones del teclado.",
+    showMacroNames = "Mostrar nombres de macros en las barras",
+    showMacroNamesTip = "Muestra el nombre de cada macro en la parte inferior de su casilla de barra de acción.",
     showMenuHints = "Indicaciones del mando en el micromenú",
     showMenuHintsTip = "Muestra en la descripción emergente el botón directo del mando o la ruta por el menú radial.",
     highlightActive = "Resaltar la capa activa del mando",

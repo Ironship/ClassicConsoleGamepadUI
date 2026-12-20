@@ -211,7 +211,7 @@ function Wheels:CooldownDiagnose()
                 local okInfo, info = pcall(bar.GetActionCooldown, action)
                 local usable, lacking = UsableOf(pcall(bar.IsUsableAction, action))
                 local okKind, kind, id = pcall(GetActionInfo, action)
-                local active = okInfo and type(info) == "table" and info.isActive and true or false
+                local active = okInfo and type(info) == "table" and (not Readable(info.isActive) or info.isActive == true)
                 if active or not usable or (okKind and kind == "item") then
                     if okInfo and type(info) == "table" then
                         say("  wheel %d slot %d (action %d, %s %s): active=%s onGCD=%s start=%s duration=%s rate=%s secret=%s | usable=%s noMana=%s", wheel, slot, action,

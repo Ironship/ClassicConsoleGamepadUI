@@ -61,13 +61,107 @@ function Util.ActionCount(action)
     return tostring(count), count == 0
 end
 
-function Util.ActionOutOfRange(action)
-    if type(action) ~= "number" or action <= 0 then return false end
-    local fn = (C_ActionBar and C_ActionBar.IsActionInRange) or (type(IsActionInRange) == "function" and IsActionInRange) or nil
-    if not fn then return false end
-    local ok, inRange = pcall(fn, action)
-    if not ok or not Util.IsReadable(inRange) then return false end
-    return inRange == false or inRange == 0
+local function CheckRangeResult(inRange)
+    if Util.IsReadable(inRange) and inRange ~= nil then
+        return inRange == false or inRange == 0
+    end
+end
+
+local function SpellOutOfRange(spellID)
+    if not Util.IsReadableNumber(spellID) or spellID <= 0 then return nil end
+    if C_Spell and type(C_Spell.IsSpellInRange) == "function" then
+        local ok, inRange = pcall(C_Spell.IsSpellInRange, spellID, "target")
+        if ok then
+            local result = CheckRangeResult(inRange)
+            if result ~= nil then return result end
+        end
+    end
+    if type(IsSpellInRange) == "function" then
+        local ok, inRange = pcall(IsSpellInRange, spellID, "target")
+        if ok then return CheckRangeResult(inRange) end
+    end
+end
+
+local function ItemOutOfRange(item)
+    if not Util.IsReadable(item) or item == nil or item == "" then return nil end
+    if C_Item and type(C_Item.IsItemInRange) == "function" then
+        local ok, inRange = pcall(C_Item.IsItemInRange, item, "target")
+        if ok then
+            local result = CheckRangeResult(inRange)
+            if result ~= nil then return result end
+        end
+    end
+    if type(IsItemInRange) == "function" then
+        local ok, inRange = pcall(IsItemInRange, item, "target")
+        if ok then return CheckRangeResult(inRange) end
+    end
+end
+
+function Util.ActionOutOfRange(action, source)
+    if Util.IsReadableNumber(action) and action > 0 then
+        local primary = C_ActionBar and C_ActionBar.IsActionInRange
+        if type(primary) == "function" then
+            local ok, inRange = pcall(primary, action)
+            if ok then
+                local result = CheckRangeResult(inRange)
+                if result ~= nil then return result end
+            end
+        end
+        if type(IsActionInRange) == "function" and IsActionInRange ~= primary then
+            local ok, inRange = pcall(IsActionInRange, action)
+            if ok then
+                local result = CheckRangeResult(inRange)
+                if result ~= nil then return result end
+            end
+        end
+        if type(GetActionInfo) == "function" then
+            local ok, kind, id = pcall(GetActionInfo, action)
+            if ok and Util.IsReadable(kind) and Util.IsReadable(id) then
+                if kind == "spell" and type(id) == "number" then
+                    local result = SpellOutOfRange(id)
+                    if result ~= nil then return result end
+                elseif kind == "macro" and id then
+                    if type(GetMacroSpell) == "function" then
+                        local mok, spellID = pcall(GetMacroSpell, id)
+                        if mok then
+                            local result = SpellOutOfRange(spellID)
+                            if result ~= nil then return result end
+                        end
+                    end
+                    if type(GetMacroItem) == "function" then
+                        local iok, itemName, itemLink = pcall(GetMacroItem, id)
+                        if iok then
+                            local targetItem = (Util.IsReadableString(itemLink) and itemLink ~= "" and itemLink)
+                                or (Util.IsReadableString(itemName) and itemName ~= "" and itemName)
+                                or nil
+                            if targetItem then
+                                local result = ItemOutOfRange(targetItem)
+                                if result ~= nil then return result end
+                            end
+                        end
+                    end
+                elseif kind == "item" and type(id) == "number" then
+                    local result = ItemOutOfRange(id)
+                    if result ~= nil then return result end
+                end
+            end
+        end
+    end
+    local indicator = source and source.RangeIndicator
+    if indicator and indicator.IsShown then
+        local okShown, shown = pcall(indicator.IsShown, indicator)
+        if okShown and Util.IsReadable(shown) and shown == true then
+            local colorFn = indicator.GetTextColor or indicator.GetVertexColor
+            if type(colorFn) == "function" then
+                local okColor, r, g, b = pcall(colorFn, indicator)
+                if okColor and Util.IsReadableNumber(r) and Util.IsReadableNumber(g) and Util.IsReadableNumber(b)
+                    and r > 0.8 and g < 0.35 and b < 0.35 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 function Util.SpellDescription(spellID)
@@ -293,7 +387,7 @@ function Util.CreateSlider(parent, width, info, onChange)
     track:SetPoint("RIGHT")
     track:SetHeight(6)
     bar:SetScript("OnValueChanged", function(self, raw)
-        local snapped = tonumber(string.format("%.4f", math.floor(raw / info.step + 0.5) * info.step))
+        local snapped = Util.Clamp(tonumber(string.format("%.4f", math.floor(raw / info.step + 0.5) * info.step)), info.min, info.max)
         onChange(self, snapped, self.syncing)
     end)
     return bar

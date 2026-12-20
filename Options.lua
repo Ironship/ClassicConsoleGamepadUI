@@ -61,6 +61,7 @@ local controls = {
     { key = "promptScale", default = 1.05, min = 0.6, max = 1.6, step = 0.05, section = "hints" },
     { key = "modifierScale", default = 1.75, min = 0.6, max = 2.5, step = 0.05 },
     { key = "showKeyboardHints", default = true },
+    { key = "showMacroNames", default = true },
     { key = "showMenuHints", default = true },
     { key = "highlightActive", default = true },
     { key = "moveLegend", default = false, section = "legend" },
@@ -242,8 +243,7 @@ function Options:ResetAll()
         Addon.Input.padPending = true
     end
     Addon.HUD:ResetFrames()
-    Addon.HUD.legendTop, Addon.HUD.legendX = nil, nil
-    Addon.HUD:SetLegendGrowUp()
+    Addon.HUD:ResetLegendSpot()
     Addon.Display:ApplyCaps()
     Addon.HUD:ApplyLegendStyle()
     if Addon.Wheels then

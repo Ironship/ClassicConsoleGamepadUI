@@ -86,10 +86,12 @@ function Keyboard:SyncPad()
     if wanted and not self.pad:IsShown() then
         Trace("Keyboard pad on")
         self.pad:Show()
+        if Addon.Input and Addon.Input.SyncPadBindings then Addon.Input:SyncPadBindings() end
         self:QueueSendSync()
     elseif not wanted and self.pad:IsShown() then
         Trace("Keyboard pad off")
         self.pad:Hide()
+        if Addon.Input and Addon.Input.SyncPadBindings then Addon.Input:SyncPadBindings() end
     elseif wanted then
         self:SyncSend()
         if self:BindingsLost() then self:Reclaim() end
@@ -304,17 +306,17 @@ function Keyboard:PadPress(token)
             end
         end
     elseif token == "delete" then
-        self:Press(self.special.back)
+        if self.special and self.special.back then self:Press(self.special.back) end
     elseif token == "y" then
         if self.mode ~= "abc" then
             self:Flush(true)
-        elseif self.special.space then
+        elseif self.special and self.special.space then
             self:Press(self.special.space)
         end
     elseif token == "shift" then
-        self:Press(self.special.shift)
+        if self.special and self.special.shift then self:Press(self.special.shift) end
     elseif token == "start" then
-        self:Press(self.special.enter)
+        if self.special and self.special.enter then self:Press(self.special.enter) end
     elseif token == "previous" then
         self:Cycle(-1)
     elseif token == "next" then

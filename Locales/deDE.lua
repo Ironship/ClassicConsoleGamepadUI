@@ -89,6 +89,8 @@ Addon.Locales.Register("deDE", "Deutsch", {
     modifierScaleTip = "Größe der Modifikator-Symbole (LT/RT, L2/R2), unabhängig von den anderen Symbolen.",
     showKeyboardHints = "Tastaturtasten auf den Leisten zeigen",
     showKeyboardHintsTip = "Ausgeblendete Beschriftungen lassen die Tastaturbelegung weiter funktionieren.",
+    showMacroNames = "Makronamen auf den Leisten anzeigen",
+    showMacroNamesTip = "Zeigt den Namen jedes Makros am unteren Rand seines Aktionsleistenplatzes an.",
     showMenuHints = "Controller-Hinweise in Tooltips",
     showMenuHintsTip = "Fügt den Tooltips des Mikromenüs die direkte Controller-Belegung oder den Weg über das Radialmenü hinzu.",
     highlightActive = "Aktive Ebene hervorheben",

@@ -89,6 +89,8 @@ Addon.Locales.Register("itIT", "Italiano", {
     modifierScaleTip = "Scala i simboli dei modificatori (LT/RT, L2/R2) indipendentemente dagli altri pulsanti del controller.",
     showKeyboardHints = "Mostra le assegnazioni della tastiera",
     showKeyboardHintsTip = "Nascondere le etichette non disattiva le assegnazioni della tastiera.",
+    showMacroNames = "Mostra i nomi delle macro sulle barre",
+    showMacroNamesTip = "Mostra il nome di ogni macro in fondo al relativo slot della barra delle azioni.",
     showMenuHints = "Suggerimenti del controller nel micromenu",
     showMenuHintsTip = "Mostra nel tooltip il pulsante diretto del controller o il percorso nel menu radiale.",
     highlightActive = "Evidenzia il livello attivo del controller",

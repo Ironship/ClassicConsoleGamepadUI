@@ -136,6 +136,8 @@ function Buttons:Diagnose()
         say("%s: slot7=%s slot8=%s | action(PAD1)=%s action(PAD2)=%s | no context: slot7=%s", tag, tostring(self:Key(7)), tostring(self:Key(8)),
             action("PAD1", true), action("PAD2", true), tostring((GetBindingKey(Command(7)))))
     end
+    local okPrev, prevCmd = pcall(GetBindingAction, "PAD1", nil, context)
+    prevCmd = okPrev and type(prevCmd) == "string" and prevCmd ~= "" and prevCmd or nil
     dump("before")
     local first = SetBinding("PAD1", nil, context)
     local second = SetBinding("PAD1", Command(7), context)
@@ -144,7 +146,7 @@ function Buttons:Diagnose()
     C_Timer.After(0.5, function()
         dump("after 0.5 s")
         SetBinding("PAD1", nil, context)
-        SetBinding("PAD1", Command(8), context)
+        if prevCmd then SetBinding("PAD1", prevCmd, context) end
         dump("given back")
         Save()
     end)
@@ -201,6 +203,8 @@ function Buttons:PadTest()
     end
     if self.testing then stop(); return end
     self.testing = true
+    self.testToken = (self.testToken or 0) + 1
+    local token = self.testToken
     local name = "ClassicConsoleGamepadUIPadTestButton"
     SetOverrideBindingClick(owner, true, "PAD3", name, "X")
     SetOverrideBindingClick(owner, true, "SHIFT-PAD3", name, "LT+X")
@@ -214,7 +218,9 @@ function Buttons:PadTest()
     say("gamepadMode=%s | PAD3 -> %s | SHIFT-PAD3 -> %s | PAD4 -> %s", tostring(Addon:IsGamepadMode()), action("PAD3"),
         action("SHIFT-PAD3"), action("PAD4"))
     say("for 60 s: press X, LT+X, RT+X, LT+RT+X (each should print ARRIVED), then Y (should use keyboard slot 2)")
-    C_Timer.After(60, stop)
+    C_Timer.After(60, function()
+        if self.testToken == token then stop() end
+    end)
 end
 
 -- The words for a key in the language in use ("X", "D-pad left"); Locales: padKey<KEY>.

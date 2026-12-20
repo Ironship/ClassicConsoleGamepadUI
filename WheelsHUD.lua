@@ -346,6 +346,17 @@ function Wheels:CreateHUD()
             self:SetEditing(false)
         end
     end)
+    hud:RegisterEvent("PLAYER_REGEN_DISABLED")
+    hud:RegisterEvent("PLAYER_REGEN_ENABLED")
+    hud:SetScript("OnEvent", function(f, event)
+        if event == "PLAYER_REGEN_DISABLED" and self.previewing then
+            self.clearPadOnCombatEnd = true
+            self:Preview(false)
+        elseif event == "PLAYER_REGEN_ENABLED" and self.clearPadOnCombatEnd then
+            self.clearPadOnCombatEnd = nil
+            if not self.previewing and f.EnableGamePadButton then pcall(f.EnableGamePadButton, f, false) end
+        end
+    end)
     tinsert(UISpecialFrames, "ClassicConsoleGamepadUIWheel")
     self.hud = hud
     self:ApplyLayout()
@@ -476,19 +487,23 @@ local function DurationObject(kind, id)
 end
 
 local function ApplyInfo(cooldown, info, kind, id)
-    if type(info) ~= "table" or not info.isActive then
+    if type(info) ~= "table" or (Util.IsReadable(info.isActive) and not info.isActive) then
         cooldown:Clear()
         return false
     end
     local start, duration, rate = info.startTime, info.duration, info.modRate
     if Util.IsReadableNumber(start) and Util.IsReadableNumber(duration) and Util.IsReadable(rate) then
-        cooldown:SetCooldown(start, duration, type(rate) == "number" and rate > 0 and rate or 1)
-        return duration > GCD_SECONDS
+        if start > 0 and duration > 0 then
+            cooldown:SetCooldown(start, duration, type(rate) == "number" and rate > 0 and rate or 1)
+            return duration > GCD_SECONDS
+        end
+        cooldown:Clear()
+        return false
     end
     local object = DurationObject(kind, id)
     if object then
         cooldown:SetCooldownFromDurationObject(object)
-        return not info.isOnGCD
+        return not (Util.IsReadable(info.isOnGCD) and info.isOnGCD == true)
     end
     cooldown:Clear()
     return false
@@ -519,7 +534,7 @@ local function ActionState(frame, action)
         end
     elseif okKind and kind == "spell" and type(id) == "number" and C_Spell and C_Spell.GetSpellCooldown then
         local spellOK, spellInfo = pcall(C_Spell.GetSpellCooldown, id)
-        if spellOK and type(spellInfo) == "table" and spellInfo.isActive then
+        if spellOK and type(spellInfo) == "table" and (not Util.IsReadable(spellInfo.isActive) or spellInfo.isActive == true) then
             long = ApplyInfo(frame.Cooldown, spellInfo, "spell", id)
         end
     end
@@ -546,7 +561,7 @@ end
 local function PetState(frame, index)
     local cooldown = frame.Cooldown
     local ok, start, duration, enable = pcall(GetPetActionCooldown, index)
-    if ok and Util.IsReadableNumber(start) and Util.IsReadableNumber(duration)
+    if ok and Util.IsReadableNumber(start) and Util.IsReadableNumber(duration) and Util.IsReadable(enable)
         and enable and enable ~= 0 and start > 0 and duration > 0 then
         cooldown:SetCooldown(start, duration)
         return duration > GCD_SECONDS, frame.cdUsable ~= false, false, false, "", false
@@ -769,6 +784,24 @@ local function ResolveSelectedText()
                     local okSpell, _, itemSpellID = pcall(getItemSpell, id)
                     if okSpell and Util.IsReadableNumber(itemSpellID) then spellID = itemSpellID end
                 end
+            elseif ok and kind == "macro" and id then
+                if type(GetMacroSpell) == "function" then
+                    local okSpell, macroSpellID = pcall(GetMacroSpell, id)
+                    if okSpell and Util.IsReadableNumber(macroSpellID) then spellID = macroSpellID end
+                end
+                if not spellID and type(GetMacroItem) == "function" then
+                    local okItem, itemName, itemLink = pcall(GetMacroItem, id)
+                    local targetItem = okItem and ((Util.IsReadableString(itemLink) and itemLink ~= "" and itemLink)
+                        or (Util.IsReadableString(itemName) and itemName ~= "" and itemName)) or nil
+                    local getItemSpell = targetItem and ((C_Item and C_Item.GetItemSpell) or GetItemSpell)
+                    if type(getItemSpell) == "function" then
+                        local okSpell, _, itemSpellID = pcall(getItemSpell, targetItem)
+                        if okSpell and Util.IsReadableNumber(itemSpellID) then spellID = itemSpellID end
+                    end
+                end
+            elseif ok and kind == "flyout" and id then
+                local _, single = Util.FlyoutSpells(id)
+                if single then spellID = single end
             end
         end
     end
@@ -1012,14 +1045,21 @@ function Wheels:SetEditing(on)
         hud.Done:SetSize(120, 24)
         hud.Done:SetPoint("TOP", hud, "BOTTOM", 0, -92)
         hud.Done:SetScript("OnClick", function() self:Preview(false) end)
-        hud:SetScript("OnGamePadButtonDown", function(_, button)
+        hud:SetScript("OnGamePadButtonDown", function(f, button)
             if not self.previewing then return end
+            local handled = false
             if button == "PAD2" then
                 self:Preview(false)
+                handled = true
             elseif button == "PADLSHOULDER" or button == "PADDLEFT" then
                 self:SetPage(((self.open or 1) - 2) % COUNT + 1)
+                handled = true
             elseif button == "PADRSHOULDER" or button == "PADDRIGHT" then
                 self:SetPage(((self.open or 1) % COUNT) + 1)
+                handled = true
+            end
+            if not InCombatLockdown() and f.SetPropagateKeyboardInput then
+                f:SetPropagateKeyboardInput(not handled)
             end
         end)
     end

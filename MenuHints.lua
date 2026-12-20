@@ -36,13 +36,15 @@ function Hints:GetHint(button)
         -- Read the live wheel layout instead of assuming a panel's segment or page.
         for pageIndex, page in ipairs(radial.mainMenuPages) do
             for index = 1, 8 do
-                local handler = page.buttons[index]
-                if type(handler) == "string" then handler = radial.segmentOptions[handler] end
+                local handler = page.buttons and page.buttons[index]
+                if type(handler) == "string" and type(radial.segmentOptions) == "table" then handler = radial.segmentOptions[handler] end
                 if handler and handler.button == button then
                     local route = { menuKeys }
                     if pageIndex ~= 2 then
                         local prompt = pageIndex < 2 and radial.PageLeftInputPrompt or radial.PageRightInputPrompt
-                        for _ = 1, math.abs(pageIndex - 2) do route[#route + 1] = KeyText(prompt.mappedButtonKey) end
+                        if prompt and prompt.mappedButtonKey then
+                            for _ = 1, math.abs(pageIndex - 2) do route[#route + 1] = KeyText(prompt.mappedButtonKey) end
+                        end
                     end
                     route[#route + 1] = KeyText(GAMEPAD_STICK_RIGHT) .. " " .. directions[index]
                     return table.concat(route, " > ") .. "\n" .. Addon.L.stickCenter
@@ -61,7 +63,7 @@ function Hints:Append(button)
     for i = 1, GameTooltip:NumLines() do
         local line = _G["GameTooltipTextLeft" .. i]
         local current = line and line:GetText()
-        if type(current) == "string" and current:sub(1, #prefix) == prefix then return end
+        if Addon.Util.IsReadableString(current) and current:sub(1, #prefix) == prefix then return end
     end
     local hint = prefix .. self:GetHint(button)
     GameTooltip:AddLine(hint, 1, 0.82, 0, true)
@@ -76,11 +78,14 @@ function Hints:Refresh()
 end
 
 function Hints:Observe()
+    if not MicroMenu or type(MicroMenu.GenerateButtonInfos) ~= "function" then return end
     for _, info in ipairs(MicroMenu:GenerateButtonInfos()) do
         local button = info.button
         self.buttons[button] = true
         button:HookScript("OnEnter", function() self:Append(button) end)
-        hooksecurefunc(button, "EvaluateTooltipVisibility", function() self:Append(button) end)
+        if button.EvaluateTooltipVisibility then
+            hooksecurefunc(button, "EvaluateTooltipVisibility", function() self:Append(button) end)
+        end
     end
     -- Some menu buttons build their tooltip on an update rather than on mouse enter.
     local function AppendOwner()

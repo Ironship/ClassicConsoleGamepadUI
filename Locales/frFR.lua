@@ -89,6 +89,8 @@ Addon.Locales.Register("frFR", "Français", {
     modifierScaleTip = "Redimensionne les symboles des modificateurs (LT/RT, L2/R2) indépendamment des autres boutons de la manette.",
     showKeyboardHints = "Afficher les raccourcis clavier",
     showKeyboardHintsTip = "Masquer les libellés ne désactive pas les raccourcis clavier.",
+    showMacroNames = "Afficher les noms des macros sur les barres",
+    showMacroNamesTip = "Affiche le nom de chaque macro en bas de son emplacement de barre d'action.",
     showMenuHints = "Indications de la manette dans le micro-menu",
     showMenuHintsTip = "Affiche dans l'infobulle le bouton direct de la manette ou le chemin dans le menu radial.",
     highlightActive = "Mettre en évidence la couche active de la manette",

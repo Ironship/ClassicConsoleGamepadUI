@@ -58,7 +58,7 @@ local function KeysOf(action)
 end
 
 local function ActionOfKey(chord)
-    local ok, action = pcall(GetBindingAction, chord, true)
+    local ok, action = pcall(GetBindingAction, chord, false)
     if ok and type(action) == "string" and action ~= "" then return action end
 end
 
@@ -515,7 +515,19 @@ end
 
 -- Redraw what the slots and the keys have now.
 function KeyMap:Refresh()
-    if not self.frame or not Addon.Display.slots then return end
+    if not self.frame then return end
+    if not Addon.Display.slots then
+        for r = 1, 3 do
+            if self.cells and self.cells[r] then
+                for c = 1, 12 do
+                    local cell = self.cells[r][c]
+                    if cell then cell.slotIndex = nil; cell:Hide() end
+                end
+            end
+        end
+        self:Say(Text("gamepad"))
+        return
+    end
     self.slotOfAction = {}
     local rows = self:Rows()
     local groupOf = {}

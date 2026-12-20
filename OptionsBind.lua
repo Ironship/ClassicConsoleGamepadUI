@@ -22,7 +22,10 @@ function Options:EnsureBindCatcher()
         local handled = self:HandleBindInput(key)
         if not InCombatLockdown() and frame.SetPropagateKeyboardInput then frame:SetPropagateKeyboardInput(not handled) end
     end)
-    catcher:SetScript("OnGamePadButtonDown", function(_, key) self:HandleBindInput(key) end)
+    catcher:SetScript("OnGamePadButtonDown", function(frame, key)
+        local handled = self:HandleBindInput(key)
+        if not InCombatLockdown() and frame.SetPropagateKeyboardInput then frame:SetPropagateKeyboardInput(not handled) end
+    end)
     catcher:SetScript("OnEvent", function() self:StopBarBind() end)
     catcher:RegisterEvent("PLAYER_REGEN_DISABLED")
     if not InCombatLockdown() and catcher.EnableGamePadButton then pcall(catcher.EnableGamePadButton, catcher, true) end
@@ -64,7 +67,7 @@ function Options:WatchBindTargets()
             end)
         end
     end
-    for _, bar in ipairs({ StanceBar, PetActionBar }) do
+    for _, bar in pairs({ StanceBar, PetActionBar }) do
         if bar and bar.actionButtons then
             for _, button in ipairs(bar.actionButtons) do
                 self:WatchBindButton(button, function(target) return target.commandName, nil end)
@@ -129,7 +132,7 @@ function Options:WriteBinding(action, key, clear)
     local slot = self.binding and self.binding.slot
     if slot and slot.Key then
         local shown = clear and key2 or key
-        slot.Key:SetText(shown and GetBindingText(shown, 1) or "")
+        slot.Key:SetText(shown and Util.ShortKeyLabel(shown, true) or "")
     end
     local native = self.binding and self.binding.native
     if native and native.UpdateHotkeys and native.commandName then

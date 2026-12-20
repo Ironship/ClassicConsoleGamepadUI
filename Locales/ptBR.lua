@@ -89,6 +89,8 @@ Addon.Locales.Register("ptBR", "Português", {
     modifierScaleTip = "Redimensiona os símbolos dos modificadores (LT/RT, L2/R2) independentemente dos outros botões do controle.",
     showKeyboardHints = "Mostrar atalhos do teclado",
     showKeyboardHintsTip = "Ocultar os rótulos não desativa os atalhos do teclado.",
+    showMacroNames = "Mostrar nomes das macros nas barras",
+    showMacroNamesTip = "Mostra o nome de cada macro na parte inferior do espaço na barra de ação.",
     showMenuHints = "Dicas do controle no micromenu",
     showMenuHintsTip = "Mostra na dica o botão direto do controle ou o caminho pelo menu radial.",
     highlightActive = "Destacar a camada ativa do controle",

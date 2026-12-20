@@ -39,8 +39,9 @@ end
 -- phone keypad) the word stays as it is and the second value is its list of jamo (Hangul.lua), which is what a typed prefix
 -- is compared with: a half-finished last syllable (안녕ㅎ) still leads to 안녕하세요.
 local MAX_HANGUL = 36
-function Words.Normalize(word)
-    local current = Words.language and Languages[Words.language]
+function Words.Normalize(word, language)
+    local lang = language or Words.language
+    local current = lang and Languages[lang]
     if current and current.hangul then
         local key = Addon.Hangul.Key(word)
         if not key or #word > MAX_HANGUL then return end

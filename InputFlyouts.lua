@@ -63,15 +63,94 @@ function Input:HideKbdFlyout()
     self.kbdFlyoutKey = nil
 end
 
+local MAX_FLYOUT_BUTTONS = 24
+
+local function ApplyFlyoutCooldown(cooldown, spellID)
+    if not cooldown then return end
+    if type(spellID) ~= "number" or not (C_Spell and C_Spell.GetSpellCooldown) then
+        cooldown:Clear()
+        return
+    end
+    local ok, info = pcall(C_Spell.GetSpellCooldown, spellID)
+    if not ok or type(info) ~= "table" or (Util.IsReadable(info.isActive) and not info.isActive) then
+        cooldown:Clear()
+        return
+    end
+    local start, duration, rate = info.startTime, info.duration, info.modRate
+    if Util.IsReadableNumber(start) and Util.IsReadableNumber(duration) and Util.IsReadable(rate) then
+        if start > 0 and duration > 0 then
+            cooldown:SetCooldown(start, duration, type(rate) == "number" and rate > 0 and rate or 1)
+        else
+            cooldown:Clear()
+        end
+        return
+    end
+    if C_Spell.GetSpellCooldownDuration then
+        local dok, object = pcall(C_Spell.GetSpellCooldownDuration, spellID)
+        if dok and object then
+            cooldown:SetCooldownFromDurationObject(object)
+            return
+        end
+    end
+    cooldown:Clear()
+end
+
+local function EnsureFlyoutButton(popup, i)
+    local btn = popup.buttons[i]
+    if btn then return btn end
+    btn = CreateFrame("Button", "ClassicConsoleGamepadUIFlyoutButton" .. i, popup, "SecureActionButtonTemplate")
+    btn:SetSize(36, 36)
+    btn:RegisterForClicks("AnyUp")
+    btn:SetAttribute("useOnKeyDown", false)
+    btn:SetAttribute("type", "spell")
+    btn.Icon = btn:CreateTexture(nil, "ARTWORK")
+    btn.Icon:SetAllPoints()
+    btn.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local cooldown = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+    cooldown:SetAllPoints()
+    cooldown:SetDrawEdge(false)
+    pcall(cooldown.EnableMouse, cooldown, false)
+    btn.Cooldown = cooldown
+    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.25)
+    btn:SetScript("PostClick", function() Input:HideKbdFlyout() end)
+    btn:SetScript("OnEnter", function(s)
+        if not InCombatLockdown() then Input:SelectKbdFlyout(i) end
+    end)
+    btn:SetScript("OnLeave", function(s)
+        if GameTooltip:GetOwner() == s then GameTooltip:Hide() end
+    end)
+    popup.buttons[i] = btn
+    return btn
+end
+
 function Input:OnFlyoutPadButton(key)
     local popup = self.kbdFlyout
     if not popup or not popup:IsShown() or InCombatLockdown() then return false end
     local cur = popup.selected or 1
-    if key == "PADDUP" or key == "PADDRIGHT" then
+    local count = popup.count or 0
+    local cols = popup.cols or 1
+    local rows = popup.rows or count
+    if key == "PADDUP" then
         self:SelectKbdFlyout(cur + 1)
         return true
-    elseif key == "PADDDOWN" or key == "PADDLEFT" then
+    elseif key == "PADDDOWN" then
         self:SelectKbdFlyout(cur - 1)
+        return true
+    elseif key == "PADDRIGHT" then
+        if cols > 1 and cur + rows <= count then
+            self:SelectKbdFlyout(cur + rows)
+        else
+            self:SelectKbdFlyout(cur + 1)
+        end
+        return true
+    elseif key == "PADDLEFT" then
+        if cols > 1 and cur - rows >= 1 then
+            self:SelectKbdFlyout(cur - rows)
+        else
+            self:SelectKbdFlyout(cur - 1)
+        end
         return true
     elseif key == "PAD2" then
         self:HideKbdFlyout()
@@ -121,26 +200,7 @@ function Input:ToggleKbdFlyout(spec)
         popup.selectBorder = border
         popup.buttons = {}
         popup.padOwner = {}
-        for i = 1, 12 do
-            local btn = CreateFrame("Button", "ClassicConsoleGamepadUIFlyoutButton" .. i, popup, "SecureActionButtonTemplate")
-            btn:SetSize(36, 36)
-            btn:RegisterForClicks("AnyUp")
-            btn:SetAttribute("type", "spell")
-            btn.Icon = btn:CreateTexture(nil, "ARTWORK")
-            btn.Icon:SetAllPoints()
-            btn.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            local hl = btn:CreateTexture(nil, "HIGHLIGHT")
-            hl:SetAllPoints()
-            hl:SetColorTexture(1, 1, 1, 0.25)
-            btn:SetScript("PostClick", function() Input:HideKbdFlyout() end)
-            btn:SetScript("OnEnter", function(s)
-                if not InCombatLockdown() then Input:SelectKbdFlyout(i) end
-            end)
-            btn:SetScript("OnLeave", function(s)
-                if GameTooltip:GetOwner() == s then GameTooltip:Hide() end
-            end)
-            popup.buttons[i] = btn
-        end
+        for i = 1, 12 do EnsureFlyoutButton(popup, i) end
         popup:EnableKeyboard(true)
         popup:SetScript("OnKeyDown", function(f, key)
             local handled = key == "ESCAPE"
@@ -153,6 +213,9 @@ function Input:ToggleKbdFlyout(spec)
                 if f.EnableGamePadButton then f:EnableGamePadButton(false) end
             end
             if f.selectBorder then f.selectBorder:Hide() end
+            for _, b in ipairs(f.buttons) do
+                if b.Cooldown then b.Cooldown:Clear() end
+            end
             local owner = GameTooltip:GetOwner()
             if owner and owner:GetParent() == f then GameTooltip:Hide() end
             Input.kbdFlyoutKey = nil
@@ -163,25 +226,34 @@ function Input:ToggleKbdFlyout(spec)
         self.kbdFlyout = popup
     end
     local popup = self.kbdFlyout
-    local count = math.min(#spells, #popup.buttons)
+    local count = math.min(#spells, MAX_FLYOUT_BUTTONS)
+    for i = #popup.buttons + 1, count do EnsureFlyoutButton(popup, i) end
     local size, gap, pad = 36, 4, 6
-    popup.count = count
-    popup:SetSize(size + pad * 2, count * size + (count - 1) * gap + pad * 2)
+    local cols = count > 10 and 2 or 1
+    local rows = math.ceil(count / cols)
+    popup.count, popup.cols, popup.rows = count, cols, rows
+    popup:SetSize(cols * size + (cols - 1) * gap + pad * 2, rows * size + (rows - 1) * gap + pad * 2)
     popup:ClearAllPoints()
     popup:SetPoint("BOTTOM", anchor, "TOP", 0, 6)
+    local getTex = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
     for i, btn in ipairs(popup.buttons) do
         local entry = i <= count and spells[i] or nil
         if entry then
             btn.spellID = entry.id
             btn:SetAttribute("spell", entry.id)
-            local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(entry.id)
-            btn.Icon:SetTexture(tex)
+            local okTex, tex
+            if getTex then okTex, tex = pcall(getTex, entry.id) end
+            btn.Icon:SetTexture(okTex and tex or nil)
+            ApplyFlyoutCooldown(btn.Cooldown, entry.id)
+            local col = math.floor((i - 1) / rows)
+            local row = (i - 1) % rows
             btn:ClearAllPoints()
-            btn:SetPoint("BOTTOM", popup, "BOTTOM", 0, pad + (i - 1) * (size + gap))
+            btn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", pad + col * (size + gap), pad + row * (size + gap))
             btn:Show()
         else
             btn.spellID = nil
             btn:SetAttribute("spell", nil)
+            if btn.Cooldown then btn.Cooldown:Clear() end
             btn:Hide()
         end
     end

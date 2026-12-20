@@ -4,7 +4,7 @@ Gamepad support for WoW Forever, with the classic look and feel.
 
 I wanted Gamepad mode but with support for both keyboard-and-mouse UI on screen. The game's own controller controls stay as they are. Simple settings, not much to configure.
 
-Version 0.1.0-alpha.92. Alpha: expect bugs as blizzard still actively changes gamepad mode behaviour.
+Version 0.1.0-alpha.93. Alpha: expect bugs as blizzard still actively changes gamepad mode behaviour.
 
 ## Compact mode (best for Xbox gamepad)
 
@@ -23,6 +23,7 @@ Version 0.1.0-alpha.92. Alpha: expect bugs as blizzard still actively changes ga
 *   Classic action bars with the controller buttons shown on the slots (X, Y, B, A, LT, RT layers).
 *   Compact bars (8 slots) or full bars (12 slots).
 *   Mouse clicks, drag and drop and keyboard keys work on the bars.
+*   Macro names shown along the bottom of action bar slots (toggleable in Prompts), plus out-of-range red tinting with a corner dot when key hints are hidden.
 *   Optional: the controller buttons use your keyboard action bars ("Keyboard bars on the controller"), so a spell sits in the same slot with the keyboard and the controller. Macros work on the bars.
 *   A keyboard layout window (`/cgp keys`): click a key, then a bar slot, and the slot uses that key. It shows which controller button each slot is on, and works with the controller too.
 *   Classic micro menu, bags, unit frames and experience bar.

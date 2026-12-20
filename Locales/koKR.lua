@@ -105,6 +105,8 @@ Addon.Locales.Register("koKR", "한국어 (Korean)", {
     modifierScaleTip = "조합 버튼 아이콘(LT/RT, L2/R2)의 크기이며 다른 아이콘과 따로 조절됩니다.",
     showKeyboardHints = "바에 키보드 키 표시",
     showKeyboardHintsTip = "표시를 숨겨도 키보드 단축키는 계속 작동합니다.",
+    showMacroNames = "바에 매크로 이름 표시",
+    showMacroNamesTip = "행동 단축바 칸 아래쪽에 각 매크로의 이름을 표시합니다.",
     showMenuHints = "툴팁에 컨트롤러 안내 표시",
     showMenuHintsTip = "메뉴 막대 툴팁에 컨트롤러 직접 단축키나 방사형 메뉴를 거치는 경로를 덧붙입니다.",
     highlightActive = "활성 층 강조",

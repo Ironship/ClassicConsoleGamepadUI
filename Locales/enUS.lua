@@ -105,6 +105,8 @@ Addon.Locales.Register("enUS", "English", {
     modifierScaleTip = "Size of the modifier glyphs (LT/RT, L2/R2), independent of the other glyphs.",
     showKeyboardHints = "Show keyboard keys on the bars",
     showKeyboardHintsTip = "Hiding the labels keeps the keyboard bindings working.",
+    showMacroNames = "Show macro names on the bars",
+    showMacroNamesTip = "Shows each macro's name along the bottom of its action bar slot.",
     showMenuHints = "Controller hints in tooltips",
     showMenuHintsTip = "Adds the direct controller binding, or the route through the radial menu, to the micro menu tooltips.",
     highlightActive = "Highlight the active layer",

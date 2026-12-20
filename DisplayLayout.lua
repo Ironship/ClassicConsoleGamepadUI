@@ -68,6 +68,11 @@ function Display:RefreshGeometry()
             Addon.Layout:Place(slot.Mask, template.IconMask, template, template)
         end
         if template.Count then slot.Count:SetFont(template.Count:GetFont()) end
+        if template.Name and template.Name.GetFont and slot.Name then
+            local font, size, flags = template.Name:GetFont()
+            if font then slot.Name:SetFont(font, size, flags) end
+        end
+        slot._cgpNameLift = nil
         SetCachedVertexColor(slot.Glow, 1, 0.8, 0.25)
     end
     for i = 1, 2 do
@@ -234,7 +239,7 @@ function Display:AlignCompactChrome()
     local rightLeft, rightRight = UIBox(rightTex)
     local borderLeft, borderRight, borderBottom, _, borderScale = UIBox(border)
     local statusPoints = {}
-    for _, frame in ipairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
+    for _, frame in pairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
         local frameLeft, _, bottom, _, scale = UIBox(frame)
         if frameLeft and not Addon.Layout:Keeps(frame) then statusPoints[frame] = { frameLeft, bottom, scale } end
     end
@@ -273,7 +278,7 @@ function Display:AlignCompactChrome()
     end
 
     local span = right - left
-    for _, frame in ipairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
+    for _, frame in pairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
         local point = statusPoints[frame]
         if point and point[3] > 0 then
             Addon.Layout:SetStatusWidth(frame, span / point[3])
@@ -355,7 +360,8 @@ end
 local function RecordStockScale(self, frame, scale)
     local base = frame:GetScale()
     local scaled = base * scale
-    ;(frame.SetScaleBase or frame.SetScale)(frame, scaled)
+    local setScale = frame.SetScaleBase or frame.SetScale
+    setScale(frame, scaled)
     self.stockScales = self.stockScales or {}
     self.stockScales[frame] = { base = base, applied = scaled }
 end
@@ -423,7 +429,7 @@ end
 
 local function TravellingFrames()
     local frames = {}
-    for _, frame in ipairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
+    for _, frame in pairs({ MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
         if frame and not Addon.Layout:Keeps(frame) then frames[#frames + 1] = frame end
     end
     if BagsBar and BagsBar:IsShown() and not Addon.Layout:Keeps(BagsBar) then
@@ -557,8 +563,12 @@ local function PickupCopy(slot)
     local kind, id, subType = GetActionInfo(slot)
     ClearCursor()
     if not id then return false end
-    if kind == "spell" then C_Spell.PickupSpell(id)
-    elseif kind == "item" then C_Item.PickupItem(id)
+    if kind == "spell" then
+        local pick = (C_Spell and C_Spell.PickupSpell) or PickupSpell
+        if pick then pick(id) end
+    elseif kind == "item" then
+        local pick = (C_Item and C_Item.PickupItem) or PickupItem
+        if pick then pick(id) end
     elseif kind == "macro" then PickupMacro(id)
     elseif kind == "flyout" then PickupFlyout(id)
     elseif kind == "summonmount" then PickupMount(id)

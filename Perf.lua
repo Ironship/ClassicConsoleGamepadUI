@@ -78,7 +78,7 @@ local function Install()
     if installed then return end
     installed = true
     -- The refresh and its steps. A step that is called inside another counts in both (the numbers are inclusive).
-    Hook(Addon, "Refresh", "Addon:Refresh (every 0.1 s)")
+    Hook(Addon, "Refresh", "Addon:Refresh (every 0.25 s)")
     Hook(Addon, "CheckNativeTaint", "  CheckNativeTaint")
     Hook(Addon.HUD, "Refresh", "  HUD:Refresh")
     Hook(Addon.HUD, "RefreshChat", "  HUD:RefreshChat")
@@ -166,7 +166,7 @@ function Perf.Report()
         Say(string.format("%-36s %7d %8.3f %8.2f %9.1f %6d %5d %8.1f", label, row.calls, row.total / row.calls, row.max,
             row.total, row.over1, row.over5, row.combat))
     end
-    local refresh = stats["Addon:Refresh (every 0.1 s)"]
+    local refresh = stats["Addon:Refresh (every 0.25 s)"]
     if refresh then
         Say(string.format("the refresh alone: %.1f ms per second collected (%.2f%% of the time)", refresh.total / seconds,
             refresh.total / seconds / 10))

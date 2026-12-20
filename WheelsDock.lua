@@ -11,7 +11,7 @@ local DOCK = { slot = 24, radius = 60, face = 152, cellW = 156, cellH = 178, hea
 local BOUNDS_EXTRA = 320
 
 local BAG_FRAMES = {
-    "ContainerFrameCombinedBags",
+    "ContainerFrameCombinedBags", "PadBagPanel",
     "Baganator_CategoryViewBackpackViewFrame", "Baganator_SingleViewBackpackViewFrame",
     "BetterBagsBagBackpack", "BagnonInventory1", "CombuctorInventory1",
     "ArkInventoryFrame1", "ElvUI_ContainerFrame", "AdiBagsContainer1", "LiteBagBackpack",

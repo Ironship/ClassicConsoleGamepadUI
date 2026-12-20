@@ -70,7 +70,7 @@ end
 local function GuardUnmute()
     if Quiet.guarded or type(hooksecurefunc) ~= "function" then return end
     Quiet.guarded = pcall(hooksecurefunc, "UnmuteSoundFile", function(file)
-        if Quiet.holds.always and Quiet.muted[file] then pcall(MuteSoundFile, file) end
+        if (Quiet.holds.always or Quiet.holds.dynamic) and Quiet.muted[file] then pcall(MuteSoundFile, file) end
     end)
 end
 

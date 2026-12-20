@@ -154,13 +154,17 @@ local PRE_CLICK = [[
     elseif kind == "flyout" then
         if down and not keyboard then return false end
         if not down and keyboard then return false end
+        local sname = source:GetName()
+        if not sname then return false end
         self:SetAttribute("type", "macro")
         self:SetAttribute("useOnKeyDown", down)
-        self:SetAttribute("macrotext", "/click " .. source:GetName() .. " LeftButton 1")
+        self:SetAttribute("macrotext", "/click " .. sname .. " LeftButton 1")
     elseif kind == "delegate" then
+        local sname = source:GetName()
+        if not sname then return false end
         self:SetAttribute("type", "macro")
         self:SetAttribute("useOnKeyDown", down)
-        self:SetAttribute("macrotext", "/click " .. source:GetName() .. " LeftButton " .. (down and "1" or "0"))
+        self:SetAttribute("macrotext", "/click " .. sname .. " LeftButton " .. (down and "1" or "0"))
     elseif down and not keyboard then
         return false
     elseif kind == "spell" then
@@ -247,13 +251,16 @@ local PAD_STATE_COMBAT = [[
             if frame and frame:IsShown() then blocked = true; break end
         end
         if not blocked then
-            main:SetAttribute("blockedbynonsecure", false)
-            main:SetAttribute("enabled", true)
-            if self:GetAttribute("padresume") then
-                self:SetAttribute("padresume", false)
-                self:SetAttribute("padenabled", true)
+            local native = main:GetFrameRef("native")
+            if native and native:IsShown() then
+                main:SetAttribute("blockedbynonsecure", false)
+                main:SetAttribute("enabled", true)
+                if self:GetAttribute("padresume") then
+                    self:SetAttribute("padresume", false)
+                    self:SetAttribute("padenabled", true)
+                end
+                main:Show()
             end
-            main:Show()
         end
     end
     if self:GetAttribute("padenabled") then
@@ -568,12 +575,19 @@ function Input:RefreshTooltip()
     local spellID = source.GetSingleSpellID and source:GetSingleSpellID()
     local bar = source.parentActionBar
     if bar and bar.faceLeftButton == source then spellID = bar.rangedSpellID or spellID end
-    if spellID then
+    if Util.IsReadableNumber(spellID) and spellID > 0 then
         GameTooltip:SetSpellByID(spellID)
-    elseif source.isGamepadPossessBarButton then
+    elseif source.isGamepadPossessBarButton and Util.IsReadableNumber(action) and action > 0 then
         GameTooltip:SetPetAction(action)
-    elseif action and action > 0 then
+    elseif Util.IsReadableNumber(action) and action > 0 then
         if not GameTooltip:SetAction(action) then GameTooltip:Hide() end
+    elseif source.GetAttribute and (source:GetAttribute("type") == "target" or source:GetAttribute("type1") == "target") then
+        local unit = source:GetAttribute("unit")
+        if Util.IsReadableString(unit) and unit ~= "" and type(UnitExists) == "function" and UnitExists(unit) then
+            GameTooltip:SetUnit(unit)
+        else
+            GameTooltip:Hide()
+        end
     else
         GameTooltip:Hide()
     end

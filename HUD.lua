@@ -18,7 +18,7 @@ end
 
 function HUD:CaptureKeyboardLayout()
     if not Addon.Layout:CanCaptureKeyboard() then return end
-    for _, frame in ipairs(self:GetFrames()) do
+    for _, frame in pairs(self:GetFrames()) do
         if frame and not self.originals[frame] then
             -- The target and focus frames are hidden most of the time; Edit Mode anchors them all the same.
             local snapshot = Snapshot(frame, true)
@@ -57,7 +57,7 @@ end
 -- once the layout is saved; leaving Edit Mode without saving drops it, like every other unsaved change.
 function HUD:OnUserMove(frame)
     if not self.applied or not frame or not Addon:IsGamepadMode() then return end
-    for _, known in ipairs(self:GetFrames()) do
+    for _, known in pairs(self:GetFrames()) do
         if known == frame then
             self.moves[frame:GetName()] = Snapshot(frame, true) or ScreenSnapshot(frame)
             Addon:Trace("HUD:OnUserMove " .. frame:GetName())
@@ -98,7 +98,7 @@ function HUD:ChatBounds()
     local selected = GENERAL_CHAT_DOCK and FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK) or chat
     selected = selected or chat
     local rect
-    for _, frame in ipairs({ chat, selected, selected.Background, selected.editBox, selected.buttonFrame, selected.dock }) do
+    for _, frame in pairs({ chat, selected, selected.Background, selected.editBox, selected.buttonFrame, selected.dock }) do
         local left, bottom, right, top = Bounds(frame)
         if left then
             if rect then
@@ -150,7 +150,7 @@ function HUD:LegendSpot(legend, x, top)
         if left < 0 or bottom < 0 or left + width > screenWidth or bottom + height > screenHeight then return false end
         local rect = { left, bottom, left + width, bottom + height }
         if Overlaps(rect, chat) then return false end
-        for _, frame in ipairs(self:GetFrames()) do
+        for _, frame in pairs(self:GetFrames()) do
             if frame and frame:IsShown() and Overlaps(rect, { Bounds(frame) }) then return false end
         end
         return true
@@ -425,7 +425,7 @@ function HUD:Refresh(wanted, changedMode, editing)
     -- The unit frames keep their classic places in Edit Mode, so they can be dragged from there.
     local frames = wanted and Addon.db.moveUnitFrames or false
     if frames ~= self.applied then Addon:Trace("HUD:Refresh " .. tostring(frames)) end
-    for _, frame in ipairs(self:GetFrames()) do
+    for _, frame in pairs(self:GetFrames()) do
         if frame then
             if frames then
                 if not self.originals[frame] then self.originals[frame] = Snapshot(frame) end
@@ -631,7 +631,7 @@ end
 
 function HUD:Observe()
     self:WatchLegend()
-    for _, frame in ipairs(self:GetFrames()) do
+    for _, frame in pairs(self:GetFrames()) do
         if frame and frame.ApplySystemAnchor then
             hooksecurefunc(frame, "ApplySystemAnchor", function()
                 -- The game put the frame back where its own layout has it: that is the place to

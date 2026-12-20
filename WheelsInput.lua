@@ -168,7 +168,7 @@ local FACE_CLICK = [[
         if theta < 0 then theta = theta + 360 end
         slot = floor((theta + 15) / 30) % 12 + 1
     end
-    if pick then slot = pick end
+    if not PlayerInCombat() and pick then slot = pick end
     if control:GetAttribute("closeafter") then
         control:SetAttribute("closeafter", nil)
         for i = 1, control:GetAttribute("faces") do control:ClearBinding(control:GetAttribute("face" .. i)) end
@@ -389,9 +389,14 @@ function Wheels:Create()
         face:SetScript("OnAttributeChanged", function(_, attr, value)
             if attr == "cgppressed" then
                 local held = value == true
-                self:SetOpen(held and wheel or nil)
-                self.holding, self.holdingAt = held or nil, GetTime()
-                self:SetSticks(held)
+                if held and self.open and self.flyoutSpells ~= nil then
+                    self.holding, self.holdingAt = true, GetTime()
+                    self:SetSticks(true)
+                else
+                    self:SetOpen(held and wheel or nil)
+                    self.holding, self.holdingAt = held or nil, GetTime()
+                    self:SetSticks(held)
+                end
             end
         end)
         modifier:SetAttribute("face" .. n, GROUPS[g].keys[n])
@@ -415,9 +420,19 @@ function Wheels:BindingLost()
     local now = GetTime()
     if self.bindingCheck and now - self.bindingCheck < 1 then return false end
     self.bindingCheck = now
+    if Addon.Input and Addon.Input.ForeignPadOverridden and Addon.Input:ForeignPadOverridden() then
+        return false
+    end
     for g, group in ipairs(GROUPS) do
         local ok, action = pcall(GetBindingAction, group.modifier, true)
-        if ok and action ~= "CLICK " .. self.mods[g]:GetName() .. ":LeftButton" then return true end
+        local expected = "CLICK " .. self.mods[g]:GetName() .. ":LeftButton"
+        if ok and action ~= expected then
+            if type(action) == "string" and action:sub(1, 6) == "CLICK "
+                and not action:find("^CLICK ClassicConsoleGamepadUI") then
+                return false
+            end
+            return true
+        end
     end
     return false
 end

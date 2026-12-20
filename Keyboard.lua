@@ -530,11 +530,23 @@ end
 -- SetCursorPosition (like GetText and string.sub) works in bytes: the game's own code passes strlen() to it, never a
 -- character count. Never throws (it also runs from the 0.25 s check): a cursor that cannot be placed in the text, or a
 -- secret value, gives the whole line as "before", the way the end of the line was always taken.
+local function SafeText(box)
+    if not box or type(box.GetText) ~= "function" then return nil end
+    local ok, line = pcall(box.GetText, box)
+    if ok and Util.IsReadableString(line) then return line end
+end
+
+local function SafeCursorPos(box)
+    if not box or type(box.GetUTF8CursorPosition) ~= "function" then return nil end
+    local ok, pos = pcall(box.GetUTF8CursorPosition, box)
+    if ok and Util.IsReadableNumber(pos) then return pos end
+end
+
 local function TextAtCursor(box)
-    local line = box:GetText()
-    if not Util.IsReadableString(line) then return "", "" end
-    local cursor = box.GetUTF8CursorPosition and box:GetUTF8CursorPosition()
-    if not Util.IsReadableNumber(cursor) then return line, "" end
+    local line = SafeText(box)
+    if not line then return "", "" end
+    local cursor = SafeCursorPos(box)
+    if not cursor then return line, "" end
     local count, offset = 0, 0
     for character in line:gmatch(Languages.CHARACTER) do
         if count == cursor then break end
@@ -686,7 +698,8 @@ function Keyboard:Zero(key)
         if tap.space then
             local box = EditBox()
             if not box then return end
-            if box == tap.box and box:GetText() == tap.line and box:GetUTF8CursorPosition() == tap.cursor then
+            local curLine, curPos = SafeText(box), SafeCursorPos(box)
+            if box == tap.box and curLine ~= nil and curLine == tap.line and curPos == tap.cursor then
                 if tap.added then
                     local before, after = TextAtCursor(box)
                     before = before:sub(1, -2)
@@ -706,7 +719,7 @@ function Keyboard:Zero(key)
     if ok then
         local box = FindEditBox()
         self.tap = { key = key, space = true, added = added, time = now,
-            box = box, line = box and box:GetText(), cursor = box and box:GetUTF8CursorPosition() }
+            box = box, line = box and SafeText(box), cursor = box and SafeCursorPos(box) }
     end
 end
 
@@ -829,13 +842,18 @@ end
 -- remembered (the text, the cursor); only while the line is still exactly that does the next jamo join the last character, so
 -- text that came from anywhere else (a suggestion, a paste, the real keyboard) is never rewritten.
 function Keyboard:Remember(box)
-    self.compose = { box = box, line = box:GetText(), cursor = box:GetUTF8CursorPosition() }
+    local line, cursor = SafeText(box), SafeCursorPos(box)
+    if line ~= nil then
+        self.compose = { box = box, line = line, cursor = cursor }
+    else
+        self.compose = nil
+    end
 end
 
 function Keyboard:Composing(box)
     local compose = self.compose
-    return compose ~= nil and compose.box == box and box:GetText() == compose.line
-        and box:GetUTF8CursorPosition() == compose.cursor
+    return compose ~= nil and compose.box == box and SafeText(box) == compose.line
+        and SafeCursorPos(box) == compose.cursor
 end
 
 function Keyboard:TypeJamo(box, jamo)
@@ -892,6 +910,7 @@ function Keyboard:Press(key)
             local box = EditBox()
             if box then
                 box:SetText("")
+                self.compose = nil
                 self:UpdateHints()
             end
         end
@@ -1091,6 +1110,12 @@ function Keyboard:SetMode(mode)
     if self.frame then self:Apply(mode) end
 end
 
+local VALID_POINTS = {
+    TOPLEFT = true, TOP = true, TOPRIGHT = true,
+    LEFT = true, CENTER = true, RIGHT = true,
+    BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+}
+
 function Keyboard:Create()
     local frame = CreateFrame("Frame", "ClassicConsoleGamepadUIKeyboard", UIParent, "BackdropTemplate")
     frame:SetFrameStrata("DIALOG")
@@ -1145,8 +1170,8 @@ function Keyboard:Create()
     end)
     local saved = Addon.db.keyboardPos
     frame:ClearAllPoints()
-    if type(saved) == "table" and saved[1] then
-        frame:SetPoint(saved[1], UIParent, saved[2], saved[3], saved[4])
+    if type(saved) == "table" and VALID_POINTS[saved[1]] and type(saved[3]) == "number" and type(saved[4]) == "number" then
+        frame:SetPoint(saved[1], UIParent, VALID_POINTS[saved[2]] and saved[2] or saved[1], saved[3], saved[4])
     else
         frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 120)
     end
@@ -1211,6 +1236,7 @@ function Keyboard:Hide()
     if self.pad and not InCombatLockdown() then
         self.pad:SetAttribute("sendbutton", nil)
         if self.pad:IsShown() then self.pad:Hide() end
+        if Addon.Input and Addon.Input.SyncPadBindings then Addon.Input:SyncPadBindings() end
     end
 end
 
