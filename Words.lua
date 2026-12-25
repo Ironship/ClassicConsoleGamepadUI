@@ -116,7 +116,13 @@ end
 function Words:Lexicon()
     if Addon.db and Addon.db.wordHunter == false then return nil end
     local sources = Addon.WordSources
-    return sources and sources:Lexicon(self.language)
+    if not sources then return nil end
+    local lexicon = sources:Lexicon(self.language)
+    if not lexicon then
+        sources:Request(self.language)
+        lexicon = sources:Lexicon(self.language)
+    end
+    return lexicon
 end
 
 -- What a word is worth for suggestions: see the constants above.

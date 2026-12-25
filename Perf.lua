@@ -90,6 +90,7 @@ local function Install()
     Hook(Addon.Display, "GetBars", "    Display:GetBars")
     Hook(Addon.Display, "RefreshGeometry", "    Display:RefreshGeometry")
     Hook(Addon.Display, "Update", "    Display:Update (slots)")
+    Hook(Addon.Display, "FlushDirtySlots", "Display:FlushDirtySlots")
     Hook(Addon.Display, "MirrorForeignText", "      Display:MirrorForeignText")
     Hook(Addon.Display, "SuppressNative", "    Display:SuppressNative")
     Hook(Addon.Display, "SetLayer", "    Display:SetLayer")
@@ -101,7 +102,7 @@ local function Install()
     -- The handler that runs on every frame (the game's own events cause the refreshes, Poll only counts time).
     local HUD = Addon.HUD
     if HUD and HUD.legendWatcher and HUD.legendWatchHandler then
-        HUD.legendWatcher:SetScript("OnUpdate", Perf.Wrap("HUD legend watcher (every frame)", HUD.legendWatchHandler))
+        HUD.legendWatcher:SetScript("OnUpdate", Perf.Wrap("HUD legend watcher", HUD.legendWatchHandler))
     end
     -- The frame time, and how much of each frame was this addon's.
     local watch = CreateFrame("Frame")

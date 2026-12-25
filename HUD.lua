@@ -420,7 +420,22 @@ function HUD:Refresh(wanted, changedMode, editing)
         self.moves, self.reverted = {}, nil
         self.legendOriginal, self.legendTop, self.legendX, self.legendArea = nil, nil, nil, nil
     end
-    if InCombatLockdown() then self.pending = true; return end
+    if InCombatLockdown() then
+        self.pending = true
+        -- Catch any dynamically added legend child groups even while in combat (at most once per second).
+        if self:NeedsLegendWatch() then
+            local now = GetTime()
+            if not self.legendChildCheckedAt or (now - self.legendChildCheckedAt) >= 1.0 then
+                self.legendChildCheckedAt = now
+                local legend = GamepadPersistentInputLegend
+                if legend and select("#", legend:GetChildren()) ~= self.legendChildCount then
+                    self:HookLegendChildren(legend)
+                    self:MarkLegendDirty()
+                end
+            end
+        end
+        return
+    end
     self.pending = false
     -- The unit frames keep their classic places in Edit Mode, so they can be dragged from there.
     local frames = wanted and Addon.db.moveUnitFrames or false
@@ -548,12 +563,71 @@ local function LegendChildState(scanned, ...)
     return mask, unscanned
 end
 
+local function OnLegendChildChanged()
+    HUD:MarkLegendDirty()
+end
+
+local function HookLegendFrame(self, frame)
+    if not frame then return end
+    local hooked = self.legendHooked
+    if not hooked then
+        hooked = setmetatable({}, { __mode = "k" })
+        self.legendHooked = hooked
+    end
+    if hooked[frame] then return end
+    hooked[frame] = true
+    if frame.HookScript then
+        if not frame.HasScript or frame:HasScript("OnShow") then
+            pcall(frame.HookScript, frame, "OnShow", OnLegendChildChanged)
+        end
+        if not frame.HasScript or frame:HasScript("OnHide") then
+            pcall(frame.HookScript, frame, "OnHide", OnLegendChildChanged)
+        end
+        if not frame.HasScript or frame:HasScript("OnSizeChanged") then
+            pcall(frame.HookScript, frame, "OnSizeChanged", OnLegendChildChanged)
+        end
+    end
+end
+
+local function HookLegendChildrenList(self, ...)
+    local count = select("#", ...)
+    self.legendChildCount = count
+    for i = 1, count do
+        HookLegendFrame(self, select(i, ...))
+    end
+end
+
+function HUD:HookLegendChildren(legend)
+    if not legend then return end
+    HookLegendFrame(self, legend)
+    HookLegendChildrenList(self, legend:GetChildren())
+end
+
+function HUD:NeedsLegendWatch()
+    return (self.legendStyled or (self.legendWanted and not self.legendDragging and GrowsUp(self:SavedLegendSpot())))
+        and true or false
+end
+
+function HUD:MarkLegendDirty()
+    self.legendDirty = true
+    local watcher = self.legendWatcher
+    if watcher and self:NeedsLegendWatch() and not watcher:IsShown() then
+        watcher:Show()
+    end
+end
+
 function HUD:SyncLegendWatcher()
     local watcher = self.legendWatcher
     if not watcher then return end
-    local need = self.legendStyled or (self.legendWanted and not self.legendDragging and GrowsUp(self:SavedLegendSpot()))
+    local need = self:NeedsLegendWatch()
     if need then
-        if not watcher:IsShown() then watcher:Show() end
+        local legend = GamepadPersistentInputLegend
+        if legend then self:HookLegendChildren(legend) end
+        if self.legendDirty and not watcher:IsShown() then
+            watcher:Show()
+        elseif not self.legendDirty and watcher:IsShown() then
+            watcher:Hide()
+        end
     elseif watcher:IsShown() then
         watcher:Hide()
     end
@@ -613,16 +687,26 @@ function HUD:DescribeLegend()
 end
 
 -- Growing upwards, the legend moves as soon as its hints change (a new set shows in the same frame as the event that
--- brings it, before the screen is drawn), in combat too. Cheap: a handful of child rectangles per frame, and only then.
+-- brings it, before the screen is drawn), in combat too. Driven by OnShow/OnHide/OnSizeChanged hooks on the legend and
+-- its child groups: the watcher sleeps (hidden) while idle and runs a single frame whenever a legend child changes.
 function HUD:WatchLegend()
     local watcher = CreateFrame("Frame")
     watcher:Hide()
     local function Watch()
+        if not self:NeedsLegendWatch() then
+            self.legendDirty = false
+            watcher:Hide()
+            return
+        end
+        self.legendDirty = false
+        local legend = GamepadPersistentInputLegend
+        if legend then self:HookLegendChildren(legend) end
         if self.legendWanted and not self.legendDragging and GrowsUp(self:SavedLegendSpot()) then
             self:RefreshLegend(true)
         end
         -- A new set of hints shows with the game's art: it gets the frame and shade options before it is drawn.
         if self.legendStyled then self:ApplyLegendStyle(true) end
+        if not self.legendDirty then watcher:Hide() end
     end
     -- Kept for /cgp perf (Perf.lua), which swaps the handler for a timed one.
     self.legendWatcher, self.legendWatchHandler = watcher, Watch
