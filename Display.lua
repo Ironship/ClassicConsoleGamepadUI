@@ -69,7 +69,21 @@ local function SetCachedVertexColor(target, r, g, b)
     target:SetVertexColor(r, g, b)
 end
 
-local function CopyTexture(target, source)
+local function CopyVertexColor(target, source)
+    if not (target.SetVertexColor and source.GetVertexColor) then return end
+    local c = target._cgpTex
+    if not c then c = {}; target._cgpTex = c end
+    local r, g, b, a = source:GetVertexColor()
+    if not (Readable(r) and Readable(g) and Readable(b) and Readable(a)) then
+        c.vr = nil
+        target:SetVertexColor(r, g, b, a)
+    elseif c.vr ~= r or c.vg ~= g or c.vb ~= b or c.va ~= a then
+        c.vr, c.vg, c.vb, c.va = r, g, b, a
+        target:SetVertexColor(r, g, b, a)
+    end
+end
+
+local function CopyTexture(target, source, skipVertexColor)
     local c = target._cgpTex
     if not c then c = {}; target._cgpTex = c end
     if not source then
@@ -122,16 +136,7 @@ local function CopyTexture(target, source)
             end
         end
     end
-    if target.SetVertexColor and source.GetVertexColor then
-        local r, g, b, a = source:GetVertexColor()
-        if not (Readable(r) and Readable(g) and Readable(b) and Readable(a)) then
-            c.vr = nil
-            target:SetVertexColor(r, g, b, a)
-        elseif c.vr ~= r or c.vg ~= g or c.vb ~= b or c.va ~= a then
-            c.vr, c.vg, c.vb, c.va = r, g, b, a
-            target:SetVertexColor(r, g, b, a)
-        end
-    end
+    if not skipVertexColor then CopyVertexColor(target, source) end
     local alpha = source:GetAlpha()
     if not Readable(alpha) then
         c.alpha = nil
@@ -180,8 +185,10 @@ local function CopyGlyph(target, prompt)
 end
 
 local bindingGlyphCache = {}
+local customKeyAtlasCache = {}
 function Display:InvalidateBindingGlyphs()
     wipe(bindingGlyphCache)
+    wipe(customKeyAtlasCache)
 end
 
 local function ResolveBindingGlyphs(command)
@@ -221,10 +228,18 @@ end
 
 local function BindingPrompt(slot, index)
     local key = index and Addon.ButtonBindings and Addon.ButtonBindings:CustomKey(index)
-    if not key then return end
-    local util = InputIconTextureSetUtility
-    local atlas = util and util.GetNormalActiveInputIconButtonTexture and util.GetNormalActiveInputIconButtonTexture(key)
-    if atlas then SetCachedAtlas(slot.Prompt, atlas) end
+    if not key then return false end
+    local atlas = customKeyAtlasCache[key]
+    if atlas == nil then
+        local util = InputIconTextureSetUtility
+        atlas = (util and util.GetNormalActiveInputIconButtonTexture and util.GetNormalActiveInputIconButtonTexture(key)) or false
+        customKeyAtlasCache[key] = atlas
+    end
+    if atlas then
+        SetCachedAtlas(slot.Prompt, atlas)
+        return true
+    end
+    return false
 end
 
 local function StockTexture(parent, source, owner, layer)
@@ -411,7 +426,9 @@ function Display:HookSource(source, bar)
                 hooksecurefunc(cooldown, method, function(_, ...)
                     local slot = self.slotBySource and self.slotBySource[source]
                     if not slot then
-                        if self.bothCDHooked and self.bothCDHooked[source] then Addon:QueueRefresh() end
+                        if self.bothCDHooked and self.bothCDHooked[source] then
+                            Addon:QueueSlotUpdate(nil, false, true)
+                        end
                         return
                     end
                     if not AllReadable(...) then
@@ -426,19 +443,22 @@ function Display:HookSource(source, bar)
     if source.ApplyPressedStyle then
         hooksecurefunc(source, "ApplyPressedStyle", function(_, down)
             self.pressed[source] = down
-            Addon:QueueRefresh()
+            Addon:QueueSlotUpdate(source)
         end)
     end
     for _, method in ipairs({ "SetButtonState", "ClearPushedStateAfterAOETargeting" }) do
         if source[method] then
             hooksecurefunc(source, method, function(_, state)
                 if state ~= "PUSHED" then self.pressed[source] = nil end
-                Addon:QueueRefresh()
+                Addon:QueueSlotUpdate(source)
             end)
         end
     end
-    for _, method in ipairs({ "UpdateAction", "UpdateCount", "UpdateUsable", "UpdateState", "RefreshRange" }) do
-        if source[method] then hooksecurefunc(source, method, function() Addon:QueueRefresh() end) end
+    if source.UpdateAction then
+        hooksecurefunc(source, "UpdateAction", function() Addon:QueueSlotUpdate(source, true) end)
+    end
+    for _, method in ipairs({ "UpdateCount", "UpdateUsable", "UpdateState", "RefreshRange" }) do
+        if source[method] then hooksecurefunc(source, method, function() Addon:QueueSlotUpdate(source) end) end
     end
 end
 
@@ -472,9 +492,9 @@ local function RegionShown(region)
     return shown == true
 end
 
-local function PresentActionIcon(slot, icon, copyTex)
+local function PresentActionIcon(slot, icon, copyTex, skipVertexColor)
     if copyTex ~= false then
-        CopyTexture(slot.Icon, icon)
+        CopyTexture(slot.Icon, icon, skipVertexColor)
     else
         local alpha = icon:GetAlpha()
         slot.Icon:SetAlpha(alpha)
@@ -532,10 +552,13 @@ local function PresentEmptySlot(slot)
     ClearPortrait(slot)
     HideTexture(slot.Icon)
     if slot.RangeDot and slot.RangeDot:IsShown() then slot.RangeDot:Hide() end
-    if slot.Name and slot._cgpMacroName ~= "" then
-        slot._cgpMacroName = ""
-        slot.Name:SetText("")
-        slot.Name:Hide()
+    if slot.Name then
+        slot._cgpMacroRev = nil
+        if slot._cgpMacroName ~= "" then
+            slot._cgpMacroName = ""
+            slot.Name:SetText("")
+            slot.Name:Hide()
+        end
     end
     if slot.SlotArt:IsShown() then slot.SlotArt:Hide() end
     if not slot.Background:IsShown() then slot.Background:Show() end
@@ -548,10 +571,11 @@ end
 
 function Display:ShowKeyboardSlot(slot)
     local source = slot.template
+    slot._cgpBar, slot._cgpActive, slot._cgpButtonIndex = nil, false, nil
+    slot._cgpPromptMode, slot._cgpPromptIcon = "none", nil
     local action = ActionOf(slot, source)
     if source and type(action) == "number" and action > 0 and C_ActionBar.HasAction(action) then
         self:UpdateSlot(slot, source, nil, false)
-        HideTexture(slot.Prompt)
         HideTexture(slot.Modifiers[1])
         HideTexture(slot.Modifiers[2])
     else
@@ -664,6 +688,22 @@ local function PackRegions(ok, ...)
     return count
 end
 
+local function HideForeignMirrors(slot)
+    if not slot._cgpForeignShown then return end
+    local mirrors = slot.Foreign
+    if mirrors then
+        for i = 1, #mirrors do
+            local m = mirrors[i]
+            local c = m._cgpText
+            if not c or c.shown ~= false then
+                if c then c.shown = false end
+                m:Hide()
+            end
+        end
+    end
+    slot._cgpForeignShown = false
+end
+
 function Display:MirrorForeignText(slot, source)
     local mirrors = slot.Foreign
     if not mirrors then mirrors = {}; slot.Foreign = mirrors end
@@ -708,6 +748,7 @@ function Display:MirrorForeignText(slot, source)
             m:Hide()
         end
     end
+    slot._cgpForeignShown = used > 0
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -715,8 +756,16 @@ end
 -- ---------------------------------------------------------------------------------------------
 
 local flyoutActionCache = {}
+local macroRevision = 1
+
+function Display:InvalidateMacroCache()
+    macroRevision = macroRevision + 1
+end
+
 function Display:InvalidateFlyoutCache()
     wipe(flyoutActionCache)
+    macroRevision = macroRevision + 1
+    self.bothCDDirty = true
 end
 
 local function ActionIsFlyout(action)
@@ -736,7 +785,7 @@ local function SetSlotShown(region, shown)
     region:SetShown(shown)
 end
 
-function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
+function Display:UpdateSlot(slot, source, bar, active, buttonIndex, stateOnly)
     if not slot:IsShown() then slot:Show() end
     if slot.Key then
         local showKey = Addon.db.showKeyboardHints and true or false
@@ -744,12 +793,12 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
             slot._cgpKeyShown = showKey
             slot.Key:SetShown(showKey)
         end
-        if slot.Key.SetTextColor and slot._cgpKeyColor ~= 1 then
+    end
+    if not source then
+        if slot.Key and slot.Key.SetTextColor and slot._cgpKeyColor ~= 1 then
             slot._cgpKeyColor = 1
             slot.Key:SetTextColor(1, 1, 1)
         end
-    end
-    if not source then
         if slot._cgpAlpha ~= 1 then slot._cgpAlpha = 1; slot:SetAlpha(1) end
         slot.source, slot.action = nil, nil
         ClearPortrait(slot)
@@ -759,6 +808,7 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
         if slot._cgpCountText ~= "" then slot._cgpCountText = ""; slot.Count:SetText("") end
         if slot.RangeDot then SetSlotShown(slot.RangeDot, false) end
         if slot.Name then
+            slot._cgpMacroRev = nil
             if slot._cgpMacroName ~= "" then slot._cgpMacroName = ""; slot.Name:SetText("") end
             SetSlotShown(slot.Name, false)
         end
@@ -771,7 +821,7 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
         if slot.Overlay then HideTexture(slot.Overlay) end
         HideTexture(slot.Modifiers[1])
         HideTexture(slot.Modifiers[2])
-        if slot.Foreign and #slot.Foreign > 0 then pcall(self.MirrorForeignText, self, slot, nil) end
+        HideForeignMirrors(slot)
         return
     end
     local srcAlpha = source:GetAlpha()
@@ -780,19 +830,27 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
         slot:SetAlpha(srcAlpha)
     end
     local action = ActionOf(slot, source)
-    if slot.source ~= source or (Readable(action) and slot.action ~= action) then
-        slot.source, slot.action = source, Readable(action) and action or nil
+    local readableAction = Readable(action) and action or nil
+    if slot.source ~= source or (readableAction ~= nil and slot.action ~= readableAction) then
+        slot.source, slot.action = source, readableAction
         slot._cgpHasCooldown = true
+        slot._cgpMacroRev = nil
         self:HookSource(source, bar)
         self:MirrorCooldown(slot, source, bar)
     end
-    self.slotBySource[source] = slot
+    if not stateOnly then self.slotBySource[source] = slot end
     local actionFlyout = ActionIsFlyout(action)
     local icon = source.icon or source.Icon
     if source.SpecialActionIcon and RegionShown(source.SpecialActionIcon) then icon = source.SpecialActionIcon end
     local keyTextShown = slot.Key and slot.Key:IsShown() and (slot.Key:GetText() or "") ~= "" or false
+    local desiredKeyColor = 1
     if RegionShown(icon) then
         local unit = PortraitUnit(source, icon)
+        local canTint = not self.barEditing and not unit and not source.isFlyoutAction
+            and not (source.SpecialActionIcon and icon == source.SpecialActionIcon)
+            and (slot.keyboardSlot or (bar and not bar.isGamepadPossessBar and source.GetGamepadPageUnitSlotID))
+            and readableAction ~= nil and type(readableAction) == "number" and readableAction > 0
+            and not (slot.keyboardSlot and actionFlyout)
         if unit then
             PresentActionIcon(slot, icon, false)
             if not pcall(SetPortrait, slot, unit) then
@@ -801,54 +859,71 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
             end
         else
             ClearPortrait(slot)
-            PresentActionIcon(slot, icon, true)
+            PresentActionIcon(slot, icon, true, canTint)
         end
         local outOfRange = false
-        if not self.barEditing and not unit and not source.isFlyoutAction
-            and not (source.SpecialActionIcon and icon == source.SpecialActionIcon)
-            and (slot.keyboardSlot or (bar and not bar.isGamepadPossessBar and source.GetGamepadPageUnitSlotID))
-            and Readable(action) and type(action) == "number" and action > 0 then
-            local isFlyout = slot.keyboardSlot and actionFlyout or false
-            if not isFlyout then
-                outOfRange = Util.ActionOutOfRange(action, source)
-                if outOfRange and keyTextShown and slot.Key.SetTextColor and slot._cgpKeyColor ~= 2 then
-                    slot._cgpKeyColor = 2
-                    slot.Key:SetTextColor(1, 0.2, 0.2)
-                end
-                local usable, lacking
-                if C_ActionBar and C_ActionBar.IsUsableAction then
-                    usable, lacking = C_ActionBar.IsUsableAction(action)
-                end
-                if Readable(usable) and Readable(lacking) and usable ~= nil then
-                    if usable == true then
-                        if outOfRange then
-                            SetCachedVertexColor(slot.Icon, 1, 0.28, 0.28)
-                        elseif slot.keyboardSlot or not icon.GetVertexColor then
-                            SetCachedVertexColor(slot.Icon, 1, 1, 1)
-                        end
-                    elseif lacking == true then
-                        SetCachedVertexColor(slot.Icon, 0.5, 0.5, 1)
-                    elseif slot.keyboardSlot then
-                        SetCachedVertexColor(slot.Icon, 0.4, 0.4, 0.4)
+        if canTint then
+            outOfRange = Util.ActionOutOfRange(readableAction, source)
+            if outOfRange and keyTextShown then desiredKeyColor = 2 end
+            local usable, lacking
+            if C_ActionBar and C_ActionBar.IsUsableAction then
+                usable, lacking = C_ActionBar.IsUsableAction(readableAction)
+            end
+            if Readable(usable) and Readable(lacking) and usable ~= nil then
+                if usable == true then
+                    if outOfRange then
+                        SetCachedVertexColor(slot.Icon, 1, 0.28, 0.28)
+                    elseif slot.keyboardSlot or not icon.GetVertexColor then
+                        SetCachedVertexColor(slot.Icon, 1, 1, 1)
+                    else
+                        CopyVertexColor(slot.Icon, icon)
                     end
-                elseif outOfRange then
-                    SetCachedVertexColor(slot.Icon, 1, 0.28, 0.28)
+                elseif lacking == true then
+                    SetCachedVertexColor(slot.Icon, 0.5, 0.5, 1)
+                elseif slot.keyboardSlot then
+                    SetCachedVertexColor(slot.Icon, 0.4, 0.4, 0.4)
+                else
+                    CopyVertexColor(slot.Icon, icon)
                 end
+            elseif outOfRange then
+                SetCachedVertexColor(slot.Icon, 1, 0.28, 0.28)
+            else
+                CopyVertexColor(slot.Icon, icon)
             end
         end
         if slot.RangeDot then
             SetSlotShown(slot.RangeDot, outOfRange and not keyTextShown)
         end
         if slot.Name then
-            local macroName = ""
-            if Addon.db.showMacroNames ~= false and not unit and not (bar and bar.isGamepadPossessBar) then
-                if Readable(action) and type(action) == "number" and action > 0 and type(GetActionText) == "function" then
-                    local okT, txt = pcall(GetActionText, action)
-                    if okT and Util.IsReadableString(txt) and txt ~= "" then macroName = txt end
+            local showOpt = Addon.db.showMacroNames ~= false
+            local isPossess = (bar and bar.isGamepadPossessBar) and true or false
+            local macroName
+            if slot._cgpMacroRev == macroRevision and slot._cgpMacroSource == source
+                and readableAction ~= nil and slot._cgpMacroAction == readableAction
+                and slot._cgpMacroOpt == showOpt and slot._cgpMacroUnit == unit
+                and slot._cgpMacroPossess == isPossess then
+                macroName = slot._cgpMacroName or ""
+            else
+                macroName = ""
+                if showOpt and not unit and not isPossess then
+                    if readableAction ~= nil and type(readableAction) == "number" and readableAction > 0 and type(GetActionText) == "function" then
+                        local okT, txt = pcall(GetActionText, readableAction)
+                        if okT and Util.IsReadableString(txt) and txt ~= "" then macroName = txt end
+                    end
+                    if macroName == "" and source.Name and source.Name.GetText then
+                        local okN, txt = pcall(source.Name.GetText, source.Name)
+                        if okN and Util.IsReadableString(txt) and txt ~= "" then macroName = txt end
+                    end
                 end
-                if macroName == "" and source.Name and source.Name.GetText then
-                    local okN, txt = pcall(source.Name.GetText, source.Name)
-                    if okN and Util.IsReadableString(txt) and txt ~= "" then macroName = txt end
+                if readableAction ~= nil then
+                    slot._cgpMacroRev = macroRevision
+                    slot._cgpMacroSource = source
+                    slot._cgpMacroAction = readableAction
+                    slot._cgpMacroOpt = showOpt
+                    slot._cgpMacroUnit = unit
+                    slot._cgpMacroPossess = isPossess
+                else
+                    slot._cgpMacroRev = nil
                 end
             end
             if slot._cgpMacroName ~= macroName then
@@ -871,8 +946,23 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
     else
         PresentEmptySlot(slot)
     end
-    CopyGlyph(slot.Prompt, source.ButtonIcon)
-    BindingPrompt(slot, buttonIndex)
+    if slot.Key and slot.Key.SetTextColor and slot._cgpKeyColor ~= desiredKeyColor then
+        slot._cgpKeyColor = desiredKeyColor
+        if desiredKeyColor == 2 then
+            slot.Key:SetTextColor(1, 0.2, 0.2)
+        else
+            slot.Key:SetTextColor(1, 1, 1)
+        end
+    end
+    local promptMode = slot._cgpPromptMode
+    if promptMode == "none" then
+        HideTexture(slot.Prompt)
+    elseif promptMode == "class" then
+        CopyGlyph(slot.Prompt, slot._cgpPromptIcon)
+    elseif not BindingPrompt(slot, buttonIndex) then
+        local promptIcon = promptMode == "padkbd" and slot._cgpPromptIcon or source.ButtonIcon
+        CopyGlyph(slot.Prompt, promptIcon)
+    end
     if source.Count then
         local countText = source.Count:GetText()
         if not Readable(countText) then
@@ -914,7 +1004,15 @@ function Display:UpdateSlot(slot, source, bar, active, buttonIndex)
         if not slot.Overlay then slot.Overlay = Texture(slot.Labels, "ARTWORK"); slot.Overlay:SetAllPoints(slot.Icon) end
         CopyTexture(slot.Overlay, source.IconOverlay)
     elseif slot.Overlay then HideTexture(slot.Overlay) end
-    pcall(self.MirrorForeignText, self, slot, source)
+    if not stateOnly then
+        local now = GetTime()
+        local entry = foreignRegionsCache[source]
+        if entry and (now - entry.at) < 2.0 and #entry.list == 0 then
+            HideForeignMirrors(slot)
+        else
+            pcall(self.MirrorForeignText, self, slot, source)
+        end
+    end
 end
 
 function Display:PlacePrompt(slot)
@@ -987,7 +1085,129 @@ function Display:NeedsNativeView(bars, unit, editing)
     return editing and self:IsFlyoutOpen(bars, unit) or false
 end
 
+local function KeyboardButtonFor(self, bar, index, native)
+    local source = bar and bar.actionButtons and bar.actionButtons[native]
+    if not source then return end
+    local pageSlot = source.GetGamepadPageUnitSlotID and source:GetGamepadPageUnitSlotID()
+    if not pageSlot or GamepadActionBarBindingUtil.IsReservedPageUnitSlotID(pageSlot) then return end
+    local place = Addon.Input.PadSlot(index, native)
+    return place and self.slots[place] and self.slots[place].template
+end
+
+local function PaintGroup(self, unit, selected, standard, activeBar, index, firstSlot, firstButton, count)
+    local bar = selected[index]
+    local active = bar ~= nil and bar == activeBar
+    if not bar or (bar.IsActionBarUsable and not bar:IsActionBarUsable()) then active = false end
+    local isStd = bar ~= nil and standard[bar] == true
+    for j = 0, count - 1 do
+        local slot = self.slots[firstSlot + j]
+        local nativeIdx = firstButton + j
+        local keyboard = isStd and KeyboardButtonFor(self, bar, index, nativeIdx) or nil
+        slot.keyboardSource, slot.keyboardSlot = keyboard, keyboard ~= nil
+        slot._cgpActive, slot._cgpButtonIndex = active, nativeIdx
+        if keyboard then
+            slot._cgpBar = nil
+            slot._cgpPromptMode = "padkbd"
+            slot._cgpPromptIcon = bar.actionButtons[nativeIdx].ButtonIcon
+            local action = ActionOf(slot, keyboard)
+            if type(action) == "number" and action > 0 and C_ActionBar.HasAction(action) then
+                self:UpdateSlot(slot, keyboard, nil, active, nativeIdx)
+            else
+                self:ShowPlaceholder(slot)
+                SetSlotShown(slot.Glow, (active and Addon.db.highlightActive) and true or false)
+                if not BindingPrompt(slot, nativeIdx) then
+                    CopyGlyph(slot.Prompt, slot._cgpPromptIcon)
+                end
+            end
+        else
+            slot._cgpBar = bar
+            slot._cgpPromptMode = "native"
+            slot._cgpPromptIcon = nil
+            self:UpdateSlot(slot, bar and bar.actionButtons[nativeIdx], bar, active, nativeIdx)
+        end
+        if bar and bar == unit.ShortcutsActionBar then
+            CopyTexture(slot.Modifiers[1], self.slots[37].Prompt)
+            CopyTexture(slot.Modifiers[2], self.slots[38].Prompt)
+        elseif bar and (bar == unit.FriendlyTargetingActionBar or bar == unit.HostileTargetingActionBar) then
+            local flag = bar == unit.FriendlyTargetingActionBar and GamepadTargetingState.FRIENDLY or GamepadTargetingState.HOSTILE
+            local shoulder = GamepadMode.GetLeftTargetModifierFlag() == flag and 37 or 38
+            CopyTexture(slot.Modifiers[1], self.slots[shoulder].Prompt)
+            HideTexture(slot.Modifiers[2])
+        else
+            CopyGlyph(slot.Modifiers[1], (index == 2 or index == 4) and unit.LeftIcon or (index == 3 and unit.RightIcon or nil))
+            CopyGlyph(slot.Modifiers[2], index == 4 and unit.RightIcon or nil)
+        end
+    end
+end
+
+local function PaintRow(self, unit, selected, standard, activeBar, index, firstSlot)
+    PaintGroup(self, unit, selected, standard, activeBar, index, firstSlot, Addon.Layout.RowStart(false), 4)
+    PaintGroup(self, unit, selected, standard, activeBar, index, firstSlot + 4, Addon.Layout.RowStart(true), 4)
+end
+
+local dirtySlotsA, dirtySlotsB = {}, {}
+local dirtyFullSlotsA, dirtyFullSlotsB = {}, {}
+
+function Display:MarkSlotDirty(source, fullSlot)
+    dirtySlotsA[source] = true
+    if fullSlot then dirtyFullSlotsA[source] = true end
+end
+
+function Display:MarkBothCDDirty()
+    self.bothCDDirty = true
+end
+
+function Display:OnCooldownEvent()
+    self.bothCDDirty = true
+    if self.bothCDActive then Addon:QueueSlotUpdate(nil, false, true) end
+end
+
+function Display:ClearDirtySlots()
+    if next(dirtySlotsA) ~= nil then wipe(dirtySlotsA) end
+    if next(dirtyFullSlotsA) ~= nil then wipe(dirtyFullSlotsA) end
+end
+
+function Display:FlushDirtySlots()
+    local hasSlots = next(dirtySlotsA) ~= nil
+    local hasBothCD = self.bothCDDirty and self.bothCDActive
+    if not hasSlots and not hasBothCD then return end
+    if hasSlots then
+        -- Swap buffers so any re-entrant mark writes to the fresh table cleanly.
+        local batch, fullBatch = dirtySlotsA, dirtyFullSlotsA
+        dirtySlotsA, dirtySlotsB = dirtySlotsB, batch
+        dirtyFullSlotsA, dirtyFullSlotsB = dirtyFullSlotsB, fullBatch
+        for source in pairs(batch) do
+            batch[source] = nil
+            local isFull = fullBatch[source]
+            fullBatch[source] = nil
+            local slot = self.slotBySource and self.slotBySource[source]
+            if slot and slot:IsShown() then
+                if isFull then slot._cgpMacroRev = nil end
+                if slot.keyboardSlot and isFull then
+                    local action = ActionOf(slot, source)
+                    if type(action) == "number" and action > 0 and C_ActionBar.HasAction(action) then
+                        self:UpdateSlot(slot, source, slot._cgpBar, slot._cgpActive, slot._cgpButtonIndex, false)
+                    else
+                        self:ShowPlaceholder(slot)
+                        if slot._cgpPromptMode == "padkbd" then
+                            SetSlotShown(slot.Glow, (slot._cgpActive and Addon.db.highlightActive) and true or false)
+                            if not BindingPrompt(slot, slot._cgpButtonIndex) then
+                                CopyGlyph(slot.Prompt, slot._cgpPromptIcon)
+                            end
+                        end
+                    end
+                else
+                    self:UpdateSlot(slot, source, slot._cgpBar, slot._cgpActive, slot._cgpButtonIndex, not isFull)
+                end
+                self:PlacePrompt(slot)
+            end
+        end
+    end
+    if hasBothCD then self:RefreshCompactBothCD() end
+end
+
 function Display:Update(unit)
+    self:ClearDirtySlots()
     if self.slotBySource then wipe(self.slotBySource) else self.slotBySource = {} end
     for i = 1, 2 do
         local slot = self.slots[36 + i]
@@ -1031,89 +1251,60 @@ function Display:Update(unit)
         if base.rightBar then standard[base.rightBar] = true end
         if base.bottomBar then standard[base.bottomBar] = true end
     end
-    local function KeyboardButton(bar, index, native)
-        local source = bar and standard[bar] and bar.actionButtons[native]
-        if not source then return end
-        local pageSlot = source.GetGamepadPageUnitSlotID and source:GetGamepadPageUnitSlotID()
-        if not pageSlot or GamepadActionBarBindingUtil.IsReservedPageUnitSlotID(pageSlot) then return end
-        local place = Addon.Input.PadSlot(index, native)
-        return place and self.slots[place] and self.slots[place].template
-    end
-    local function PaintGroup(index, firstSlot, firstButton, count)
-        local bar = selected[index]
-        local active = bar ~= nil and bar == activeBar
-        if not bar or (bar.IsActionBarUsable and not bar:IsActionBarUsable()) then active = false end
-        for j = 0, count - 1 do
-            local slot = self.slots[firstSlot + j]
-            local keyboard = KeyboardButton(bar, index, firstButton + j)
-            slot.keyboardSource, slot.keyboardSlot = keyboard, keyboard ~= nil
-            if keyboard then
-                local action = ActionOf(slot, keyboard)
-                if type(action) == "number" and action > 0 and C_ActionBar.HasAction(action) then
-                    self:UpdateSlot(slot, keyboard, nil, active, firstButton + j)
-                else
-                    self:ShowPlaceholder(slot)
-                    SetSlotShown(slot.Glow, (active and Addon.db.highlightActive) and true or false)
-                end
-                CopyGlyph(slot.Prompt, bar.actionButtons[firstButton + j].ButtonIcon)
-                BindingPrompt(slot, firstButton + j)
-            else
-                self:UpdateSlot(slot, bar and bar.actionButtons[firstButton + j], bar, active, firstButton + j)
-            end
-            if bar and bar == unit.ShortcutsActionBar then
-                CopyTexture(slot.Modifiers[1], self.slots[37].Prompt)
-                CopyTexture(slot.Modifiers[2], self.slots[38].Prompt)
-            elseif bar and (bar == unit.FriendlyTargetingActionBar or bar == unit.HostileTargetingActionBar) then
-                local flag = bar == unit.FriendlyTargetingActionBar and GamepadTargetingState.FRIENDLY or GamepadTargetingState.HOSTILE
-                local shoulder = GamepadMode.GetLeftTargetModifierFlag() == flag and 37 or 38
-                CopyTexture(slot.Modifiers[1], self.slots[shoulder].Prompt)
-                HideTexture(slot.Modifiers[2])
-            else
-                CopyGlyph(slot.Modifiers[1], (index == 2 or index == 4) and unit.LeftIcon or (index == 3 and unit.RightIcon or nil))
-                CopyGlyph(slot.Modifiers[2], index == 4 and unit.RightIcon or nil)
-            end
-        end
-    end
     local compact = Addon.Layout.compact
     local mainIndex = compact and selected[4] and activeBar == selected[4] and 4 or 1
-    local function PaintRow(index, firstSlot)
-        PaintGroup(index, firstSlot, Addon.Layout.RowStart(false), 4)
-        PaintGroup(index, firstSlot + 4, Addon.Layout.RowStart(true), 4)
-    end
-    PaintRow(mainIndex, 1)
-    PaintRow(2, 13)
-    PaintRow(3, 25)
+    PaintRow(self, unit, selected, standard, activeBar, mainIndex, 1)
+    PaintRow(self, unit, selected, standard, activeBar, 2, 13)
+    PaintRow(self, unit, selected, standard, activeBar, 3, 25)
     if compact then
         for k = 1, #COMPACT_SPARE_FIRSTS do
             local first = COMPACT_SPARE_FIRSTS[k]
             for i = first, first + 3 do
-                self:UpdateSlot(self.slots[i], nil)
-                self.slots[i]:Hide()
+                local spare = self.slots[i]
+                if spare.source ~= nil or spare:IsShown() then
+                    self:UpdateSlot(spare, nil)
+                    spare:Hide()
+                end
             end
         end
     else
-        PaintGroup(4, 21, Addon.Layout.RowStart(false), 4)
-        PaintGroup(4, 33, Addon.Layout.RowStart(true), 4)
+        PaintGroup(self, unit, selected, standard, activeBar, 4, 21, Addon.Layout.RowStart(false), 4)
+        PaintGroup(self, unit, selected, standard, activeBar, 4, 33, Addon.Layout.RowStart(true), 4)
     end
     for i = 11, 12 do
         local slot = self.slots[i]
         slot.keyboardSlot = not compact
-        if compact then slot:Hide() else self:ShowKeyboardSlot(slot) end
+        if compact then
+            if slot:IsShown() then slot:Hide() end
+        else
+            self:ShowKeyboardSlot(slot)
+        end
     end
     for i = 1, #CLASS_ACTION_KEYS do
         local source = unit[CLASS_ACTION_KEYS[i]]
         local slot = self.slots[8 + i]
         local usable = source and source:IsShown() and source or nil
-        self:UpdateSlot(slot, usable, nil, false)
-        slot.keyboardSlot = not usable and not compact
-        if not usable then
-            if compact then slot:Hide() else self:ShowKeyboardSlot(slot) end
-        else
+        if usable then
             local prompt = i == 1 and unit.LeftInputPrompt or unit.RightInputPrompt
             local icons = prompt and prompt.InputIcons
+            slot._cgpBar, slot._cgpActive, slot._cgpButtonIndex = nil, false, nil
+            slot._cgpPromptMode, slot._cgpPromptIcon = "class", icons and icons[2]
+            slot.keyboardSlot = false
+            self:UpdateSlot(slot, usable, nil, false)
             CopyGlyph(slot.Modifiers[1], icons and icons[1])
-            CopyGlyph(slot.Prompt, icons and icons[2])
             HideTexture(slot.Modifiers[2])
+        else
+            slot._cgpBar, slot._cgpActive, slot._cgpButtonIndex = nil, false, nil
+            slot._cgpPromptMode, slot._cgpPromptIcon = "none", nil
+            slot.keyboardSlot = not compact
+            if compact then
+                if slot.source ~= nil or slot:IsShown() then
+                    self:UpdateSlot(slot, nil)
+                    slot:Hide()
+                end
+            else
+                self:ShowKeyboardSlot(slot)
+            end
         end
     end
     for i = 1, 36 do
@@ -1131,7 +1322,11 @@ function Display:Update(unit)
             self.pageBadge:Hide()
         end
     end
-    self:UpdateCompactBothCD(selected, KeyboardButton, compact, mainIndex)
+    self:UpdateCompactBothCD(selected, standard, compact, mainIndex, page)
+end
+
+local function OnBothCooldownDone()
+    Addon:QueueSlotUpdate(nil, false, true)
 end
 
 local function BothCooldownInfo(bar, action, now)
@@ -1156,10 +1351,11 @@ local function BothCooldownInfo(bar, action, now)
     end
 end
 
-function Display:UpdateCompactBothCD(selected, keyboardButton, compact, mainIndex)
-    if self.bothCDHooked then wipe(self.bothCDHooked) else self.bothCDHooked = {} end
-    local bar = selected and selected[4]
-    if not (compact and Addon.db.compactBothCD ~= false and mainIndex ~= 4 and bar and not self.barEditing) then
+function Display:RefreshCompactBothCD()
+    self.bothCDDirty = false
+    self.bothCDNextExpiry = nil
+    local bar = self.bothCDBar
+    if not (self.bothCDActive and bar) then
         if self.bothCD and self.bothCD:IsShown() then self.bothCD:Hide() end
         return
     end
@@ -1187,15 +1383,17 @@ function Display:UpdateCompactBothCD(selected, keyboardButton, compact, mainInde
             item.Cooldown:SetAllPoints()
             item.Cooldown:SetDrawEdge(false)
             item.Cooldown:SetHideCountdownNumbers(false)
-            item.Cooldown:SetScript("OnCooldownDone", function() Addon:QueueRefresh() end)
+            item.Cooldown:SetScript("OnCooldownDone", OnBothCooldownDone)
             item:Hide()
             strip.items[i] = item
         end
         self.bothCD = strip
     end
-    local strip, now, shown = self.bothCD, GetTime(), 0
+    if self.bothCDHooked then wipe(self.bothCDHooked) else self.bothCDHooked = {} end
+    local strip, now, shown, nextExpiry = self.bothCD, GetTime(), 0, nil
+    local isStd = self.bothCDStandard
     for native = 1, 8 do
-        local keyboard = keyboardButton(bar, 4, native)
+        local keyboard = isStd and KeyboardButtonFor(self, bar, 4, native) or nil
         local source = keyboard or (bar.actionButtons and bar.actionButtons[native])
         if source then
             self.bothCDHooked[source] = true
@@ -1210,6 +1408,8 @@ function Display:UpdateCompactBothCD(selected, keyboardButton, compact, mainInde
         local tex, start, duration = BothCooldownInfo(keyboard and nil or bar, action, now)
         if tex then
             shown = shown + 1
+            local expiry = start + duration
+            if not nextExpiry or expiry < nextExpiry then nextExpiry = expiry end
             local item = strip.items[shown]
             if item._cgpTex ~= tex then item._cgpTex = tex; item.Icon:SetTexture(tex) end
             if item._cgpStart ~= start or item._cgpDur ~= duration then
@@ -1224,6 +1424,7 @@ function Display:UpdateCompactBothCD(selected, keyboardButton, compact, mainInde
             if not item:IsShown() then item:Show() end
         end
     end
+    self.bothCDNextExpiry = nextExpiry
     for i = shown + 1, 8 do
         local item = strip.items[i]
         if item:IsShown() then item:Hide() end
@@ -1238,6 +1439,25 @@ function Display:UpdateCompactBothCD(selected, keyboardButton, compact, mainInde
         strip:SetWidth(shown * 26 - 2)
         if not strip:IsShown() then strip:Show() end
     end
+end
+
+function Display:UpdateCompactBothCD(selected, standard, compact, mainIndex, page)
+    local bar = selected and selected[4]
+    local want = (compact and Addon.db.compactBothCD ~= false and mainIndex ~= 4 and bar and not self.barEditing) and true or false
+    if not want then
+        if self.bothCDActive and self.bothCDHooked then wipe(self.bothCDHooked) end
+        self.bothCDActive, self.bothCDBar, self.bothCDStandard, self.bothCDPage = false, nil, nil, nil
+        self.bothCDDirty, self.bothCDNextExpiry = false, nil
+        if self.bothCD and self.bothCD:IsShown() then self.bothCD:Hide() end
+        return
+    end
+    local isStd = standard and standard[bar] == true or false
+    local contextChanged = (not self.bothCDActive) or self.bothCDBar ~= bar
+        or self.bothCDStandard ~= isStd or self.bothCDPage ~= page
+    local expired = self.bothCDNextExpiry ~= nil and GetTime() >= self.bothCDNextExpiry
+    if not contextChanged and not self.bothCDDirty and not expired then return end
+    self.bothCDActive, self.bothCDBar, self.bothCDStandard, self.bothCDPage = true, bar, isStd, page
+    self:RefreshCompactBothCD()
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1263,11 +1483,18 @@ end
 
 function Display:RestoreNative()
     if self.suppressed then Addon:Trace("Display:RestoreNative") end
+    self:ClearDirtySlots()
+    self.bothCDActive, self.bothCDDirty, self.bothCDNextExpiry = false, true, nil
     self:HideTemplates()
     pcall(Addon.Input.Refresh, Addon.Input, false)
     for frame, alpha in pairs(self.suppressed or {}) do frame:SetAlpha(alpha) end
     self.suppressed, self.native, self.barEditing = nil, nil, nil
-    if self.root then self:SetLayer(false); self.root:SetAlpha(1); self.root:Hide() end
+    if self.root then
+        self:SetLayer(false)
+        self._cgpRootAlpha = 1
+        self.root:SetAlpha(1)
+        self.root:Hide()
+    end
 end
 
 local function SetStrata(frame, strata)
@@ -1364,7 +1591,11 @@ function Display:Refresh(wanted)
     end
     self:Update(unit)
     self:AvoidDefaultStatusOverlap()
-    self.root:SetAlpha(self:IsFlyoutOpen(bars, unit) and FLYOUT_ALPHA or 1)
+    local rootAlpha = self:IsFlyoutOpen(bars, unit) and FLYOUT_ALPHA or 1
+    if self._cgpRootAlpha ~= rootAlpha then
+        self._cgpRootAlpha = rootAlpha
+        self.root:SetAlpha(rootAlpha)
+    end
     if editing then
         local faded = { GamepadMainActionBarFrame }
         for _, key in ipairs({ "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor",
@@ -1377,7 +1608,7 @@ function Display:Refresh(wanted)
         self:SuppressNative(singleNative)
     end
     self:SetLayer(editing)
-    self.root:Show()
+    if not self.root:IsShown() then self.root:Show() end
     if Addon.Input.disabled then Addon.Input:RestoreAfterError(); return true end
     if editing or self:IsEditing() then
         pcall(Addon.Input.Refresh, Addon.Input, false)

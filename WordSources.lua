@@ -363,13 +363,13 @@ function Sources:Pump()
     end
 end
 
--- The setting was switched: off frees the lists, on reads them.
+-- The setting was switched: off frees the lists, on reads them if the keyboard has been opened.
 function Sources:Changed()
     if Addon.db.wordHunter == false then
         self.lexicons, self.job, self.failed = {}, nil, {}
     elseif Addon.db.keyboardEnabled == false then
         if self.job then self.lexicons[self.job.language], self.job = nil, nil end
-    else
+    elseif Addon.Keyboard and Addon.Keyboard.frame then
         self:Request()
     end
     if not self.job and self.frame then self.frame:Hide() end
@@ -380,14 +380,18 @@ function Sources:Reset()
     self.lexicons, self.job, self.failed = {}, nil, {}
 end
 
--- A line for the settings: where the suggestions come from.
+-- A line for the settings: where the suggestions come from. Does not start scanning eagerly.
 function Sources:Status(language)
     local L = Addon.L
     if Addon.db.wordHunter == false then return L.wordsOff end
     language = Languages.Valid(language or Addon.Words:Language())
-    self:Request(language)
     local lexicon = self.lexicons[language]
-    if not lexicon then return L.wordsStatus:format(L.wordsOwn) end
+    if not lexicon then
+        local source = self:Find(language)
+        if not source then return L.wordsStatus:format(L.wordsOwn) end
+        local name = source.id == "enpanel" and L.srcENPanel or L.srcDictionary
+        return L.wordsStatus:format(L.wordsOwn .. " + " .. name)
+    end
     local name = lexicon.source == "enpanel" and L.srcENPanel or L.srcDictionary
     local from = lexicon.done and L.wordsFrom:format(name, lexicon.size) or L.wordsReading:format(name)
     return L.wordsStatus:format(L.wordsOwn .. " + " .. from)
@@ -398,6 +402,4 @@ function Sources:Observe()
     frame:Hide()
     frame:SetScript("OnUpdate", function() self:Pump() end)
     self.frame = frame
-    -- A while after the game has loaded in: the data of the add-ons is there and nothing else needs the frames.
-    C_Timer.After(15, function() self:Request() end)
 end

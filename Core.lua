@@ -5,13 +5,26 @@ Addon.version = "0.1.0-alpha.93"
 Addon.tocVersion = C_AddOns.GetAddOnMetadata(name, "Version")
 
 local driver = CreateFrame("Frame")
-local ready, queued, lastMode
-local elapsedSinceRefresh, lastRefreshAt, lastTaintCheckAt = 0, 0, -100
+local ready, queued, slotQueued, pollActive, notedInitial, lastMode
+local elapsedSinceRefresh, lastRefreshAt, lastSlotFlushAt = 0, 0, 0
 local REFRESH_GAP = 0.08
 
 local function Poll(_, elapsed)
     elapsedSinceRefresh = elapsedSinceRefresh + elapsed
     if elapsedSinceRefresh >= 0.25 then elapsedSinceRefresh = 0; Addon:Refresh() end
+end
+
+local function RunQueuedRefresh()
+    queued = false
+    Addon:Refresh()
+end
+
+local function RunSlotFlush()
+    slotQueued = false
+    if not ready or not Addon.classicVisible or queued then return end
+    lastSlotFlushAt = GetTime()
+    local ok, err = pcall(Addon.Display.FlushDirtySlots, Addon.Display)
+    if not ok then Addon:Note("Display:FlushDirtySlots", err) end
 end
 
 function Addon:IsGamepadMode()
@@ -31,10 +44,11 @@ function Addon:Refresh()
     if not ready then return end
     local now = GetTime()
     lastRefreshAt = now
+    lastSlotFlushAt = now
     elapsedSinceRefresh = 0
-    local checkTaint = not self:HasFirstTaint() and (self.db.debug or (now - lastTaintCheckAt) >= 2.0)
+    local prevClassic = self.classicVisible
+    local checkTaint = self.db.debug and not self:HasFirstTaint()
     if checkTaint then
-        lastTaintCheckAt = now
         self:CheckNativeTaint("before Refresh")
     end
     local gamepad = self:IsGamepadMode()
@@ -74,17 +88,52 @@ function Addon:Refresh()
     local wheelsOk, wheelsError = pcall(self.Wheels.Refresh, self.Wheels, gamepad)
     if not wheelsOk then self:Note("Wheels:Refresh", wheelsError) end
     if not gamepad and not changed then self.HUD:CaptureKeyboardLayout() end
-    self:Note(not ok and "Display:Refresh" or "refresh", not ok and visible or nil)
+    if ok and (self.db.debug or (self.debugText and self.debugText:IsShown())
+        or changed or self.classicVisible ~= prevClassic or not notedInitial) then
+        notedInitial = true
+        self:Note("refresh")
+    end
     local watchDelete = gamepad and self.db.easyDelete and self.ItemDelete.dialogs and #self.ItemDelete.dialogs > 0
     local watchWheels = (gamepad or (self.Wheels and self.Wheels.previewing)) and self.db.wheels == true
-    driver:SetScript("OnUpdate", (wanted or watchDelete or watchWheels) and Poll or nil)
+    local wantPoll = (wanted or watchDelete or watchWheels) and true or false
+    if wantPoll ~= pollActive then
+        pollActive = wantPoll
+        driver:SetScript("OnUpdate", wantPoll and Poll or nil)
+    end
 end
 
 function Addon:QueueRefresh(force)
     if not ready or queued or (not force and not self:IsGamepadMode()) then return end
     queued = true
     local wait = force and 0 or math.max(0, lastRefreshAt + REFRESH_GAP - GetTime())
-    C_Timer.After(wait, function() queued = false; self:Refresh() end)
+    C_Timer.After(wait, RunQueuedRefresh)
+end
+
+function Addon:QueueSlotUpdate(source, fullSlot, bothCD)
+    if not ready or not self.classicVisible or not self:IsGamepadMode() then return end
+    local display = self.Display
+    local dirty = false
+    if bothCD then
+        display:MarkBothCDDirty()
+        dirty = true
+    end
+    if source then
+        if display.bothCDHooked and display.bothCDHooked[source] and fullSlot then
+            display:MarkBothCDDirty()
+            dirty = true
+        end
+        if display.slotBySource and display.slotBySource[source] then
+            display:MarkSlotDirty(source, fullSlot)
+            dirty = true
+        elseif fullSlot and not dirty then
+            self:QueueRefresh()
+            return
+        end
+    end
+    if not dirty or queued or slotQueued then return end
+    slotQueued = true
+    local wait = math.max(0, lastSlotFlushAt + REFRESH_GAP - GetTime())
+    C_Timer.After(wait, RunSlotFlush)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -130,7 +179,7 @@ local function Initialize()
     Try("SmartNavigation", function()
         if SmartNavigation and type(SmartNavigation.SelectButton) == "function" then
             hooksecurefunc(SmartNavigation, "SelectButton", function()
-                Addon:CheckNativeTaint("SmartNavigation:SelectButton")
+                if Addon.db and Addon.db.debug then Addon:CheckNativeTaint("SmartNavigation:SelectButton") end
             end)
         end
     end)
@@ -184,6 +233,7 @@ for _, event in ipairs({
     "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UPDATE_BINDINGS", "GAME_PAD_ACTIVE_CHANGED",
     "CURSOR_CHANGED", "DISPLAY_SIZE_CHANGED", "EDIT_MODE_LAYOUTS_UPDATED",
     "NEUTRAL_FACTION_SELECT_RESULT", "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED",
+    "ACTIONBAR_UPDATE_COOLDOWN", "PET_BAR_UPDATE_COOLDOWN", "UPDATE_MACROS",
 }) do
     driver:RegisterEvent(event)
 end
@@ -191,6 +241,19 @@ end
 driver:SetScript("OnEvent", function(_, event, addon, action)
     if event == "ADDON_ACTION_FORBIDDEN" or event == "ADDON_ACTION_BLOCKED" then
         Addon:CaptureBlockedAction(event, addon, action)
+        return
+    end
+    if event == "ACTIONBAR_UPDATE_COOLDOWN" or event == "PET_BAR_UPDATE_COOLDOWN" then
+        if ready and Addon.Display and Addon.Display.OnCooldownEvent then
+            Addon.Display:OnCooldownEvent()
+        end
+        return
+    end
+    if event == "UPDATE_MACROS" then
+        if ready and Addon.Display and Addon.Display.InvalidateMacroCache then
+            Addon.Display:InvalidateMacroCache()
+            Addon:QueueRefresh()
+        end
         return
     end
     if event == "UPDATE_BINDINGS" then

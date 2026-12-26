@@ -179,8 +179,8 @@ function Keyboard:SetLanguage(language)
     -- The layout that was chosen (a language without phone layouts shows the full keyboard whatever it is).
     local saved = Addon.db.keyboardMode
     if self.frame then self:Apply((saved == "t9" or saved == "t9p" or saved == "t9h") and saved or "abc") end
-    -- The word list of a WordHunterWoW add-on for the new language, if there is one.
-    if Addon.WordSources then Addon.WordSources:Request(language) end
+    -- The word list of a WordHunterWoW add-on for the new language, if the keyboard has been opened.
+    if self.frame and Addon.WordSources then Addon.WordSources:Request(language) end
 end
 
 function Keyboard:NextLanguage()

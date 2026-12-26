@@ -820,7 +820,11 @@ function Input:Create(native, unit, bars)
             button:SetScript("OnAttributeChanged", function(_, attr, value)
                 if attr == "cgppressed" then
                     slot.Pushed:SetShown(value == true)
-                    Addon:QueueRefresh()
+                    if slot.source and Addon.QueueSlotUpdate then
+                        Addon:QueueSlotUpdate(slot.source)
+                    else
+                        Addon:QueueRefresh()
+                    end
                 end
             end)
             slot.inputButton = button
